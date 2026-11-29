@@ -19,7 +19,7 @@ export function LoadingStatus({ children, state, size, className }: {
   className?: string;
 }) {
   return (
-    <span role="status" className={cn("flex items-center gap-2 text-sm text-muted-foreground", className)}>
+    <span role="status" className={cn("loader-delayed flex items-center gap-2 text-sm text-muted-foreground", className)}>
       <ActivityOrb state={state} size={size} />
       {children}
     </span>

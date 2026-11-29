@@ -73,7 +73,7 @@ export function FolderPicker({ folders, value, onChange, emptyLabel, id, "aria-l
         id={id}
         aria-label={ariaLabel}
         className={cn(
-          "flex h-7 max-w-64 min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-input/20 py-0.5 pr-1.5 pl-2 text-left text-xs/relaxed outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 dark:bg-input/30 dark:hover:bg-input/50",
+          "flex h-8 max-w-64 min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-input/20 py-0.5 pr-1.5 pl-2 text-left text-xs/relaxed outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 dark:bg-input/30 dark:hover:bg-input/50",
           className,
         )}
       >

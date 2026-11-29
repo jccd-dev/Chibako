@@ -291,7 +291,7 @@ function ChoiceField({ label, value, options, onChange, emptyLabel = "—", clas
           value={value}
           onValueChange={(next) => { if (next !== null) onChange(next); }}
         >
-          <SelectTrigger id={id} aria-label={ariaLabel} className="w-full px-2 py-0.5 text-xs/relaxed shadow-none data-[size=default]:h-7 bg-input/20 [&_svg:not([class*='size-'])]:size-3.5">
+          <SelectTrigger id={id} aria-label={ariaLabel} className="w-full px-2 py-0.5 text-xs/relaxed shadow-none bg-input/20 [&_svg:not([class*='size-'])]:size-3.5">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

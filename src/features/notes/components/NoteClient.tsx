@@ -1085,6 +1085,14 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
                 );
               })}
             </nav>
+            {/* Zero-width slot: the status overlays the gap so the toolbar never shifts. */}
+            <span className="relative self-stretch">
+              {activityLabel && (
+                <LoadingStatus state={noteAction || opening || bmBusy ? "working" : "background"} size={16} className="absolute top-1/2 right-1 -translate-y-1/2 whitespace-nowrap bg-background pl-2 text-xs">
+                  <span className="sr-only sm:not-sr-only">{activityLabel}</span>
+                </LoadingStatus>
+              )}
+            </span>
             {/* Write/Read toggle — the other view modes live in the menu below */}
             <IconTip
               label={reading ? "Write" : "Read"}
@@ -1094,11 +1102,6 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
             >
               {reading ? <IconPencil size={16} /> : <IconEye size={16} />}
             </IconTip>
-            {activityLabel && (
-              <LoadingStatus state={noteAction || opening || bmBusy ? "working" : "background"} size={16} className="text-xs">
-                <span className="sr-only sm:not-sr-only">{activityLabel}</span>
-              </LoadingStatus>
-            )}
             {saveState === "error" && <span role="status" className="text-xs text-destructive">Save failed</span>}
             {/* Vertical-dot actions dropdown */}
             <DropdownMenu>

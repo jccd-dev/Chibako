@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { IconCircleArrowUp } from "@tabler/icons-react";
+import { Tip } from "@/components/IconTip";
 import { useUpdates } from "../use-updates";
 import { UpdateStatusDialog, updateNotesSummary } from "./UpdateNotice";
 
@@ -15,16 +16,17 @@ export function UpdateRailButton() {
   const label = `Update available: v${latest.version}`;
   return (
     <>
-      <button
-        type="button"
-        aria-label={label}
-        title={label}
-        onClick={() => setOpen(true)}
-        className="relative grid size-8 place-items-center rounded-md text-primary hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        <IconCircleArrowUp size={16} aria-hidden="true" />
-        <span aria-hidden="true" className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-primary" />
-      </button>
+      <Tip label={label} side="right">
+        <button
+          type="button"
+          aria-label={label}
+          onClick={() => setOpen(true)}
+          className="relative grid size-8 place-items-center rounded-md text-primary hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <IconCircleArrowUp size={16} aria-hidden="true" />
+          <span aria-hidden="true" className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-primary" />
+        </button>
+      </Tip>
       <UpdateStatusDialog
         open={open}
         onOpenChange={setOpen}

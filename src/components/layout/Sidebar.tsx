@@ -10,6 +10,7 @@ import type { NoteSummary } from "@/lib/notes";
 import { readTabs } from "@/features/notes/note-tabs-state";
 import { useRevealActiveNote } from "./use-reveal-active-note";
 import { useTreeFilter } from "./use-tree-filter";
+import { useSidebarWidth } from "./use-sidebar-width";
 import { LoadingStatus } from "@/components/LoadingStatus";
 import { folderQualifier } from "@/features/notes/search-query";
 import { openCommandPalette } from "./CommandPalette";
@@ -24,6 +25,7 @@ import { IconBookmark, IconBot, IconChevron, IconFile, IconFolder, IconGraph, Ic
 import { SettingsUpdateLink } from "@/features/updates/components/SettingsUpdateLink";
 import { UpdateRailButton } from "@/features/updates/components/UpdateRailButton";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Tip } from "@/components/IconTip";
 import { NoteLink } from "@/components/NoteLink";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -53,6 +55,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const sidebarWidth = useSidebarWidth();
   const searchParams = useSearchParams();
   const financeTabParam = searchParams.get("tab");
   const financeTab: FinanceTab = isFinanceTab(financeTabParam) ? financeTabParam : "overview";
@@ -413,9 +416,11 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
     return <div key={b.id} className={cn("flex items-center rounded-md", dropBookmarkId === b.id && "bg-accent ring-1 ring-primary")} {...bookmarkDragProps(b)} {...bookmarkDropProps(b)}>
       <ContextMenu>
         <ContextMenuTrigger className="flex min-w-0 flex-1">
-          <NoteLink noteId={b.note_id} title={title} className="tree-item min-w-0 flex-1" draggable={false}>
-            <IconBookmark size={14} /><span className="truncate">{label}</span>
-          </NoteLink>
+          <Tip label={title} side="right">
+            <NoteLink noteId={b.note_id} className="tree-item min-w-0 flex-1" draggable={false}>
+              <IconBookmark size={14} /><span className="truncate">{label}</span>
+            </NoteLink>
+          </Tip>
         </ContextMenuTrigger>
         <ContextMenuContent><ContextMenuGroup>
           <ContextMenuItem onClick={() => openBookmarkDialog(b.note_id)}>Edit bookmark</ContextMenuItem>
@@ -430,11 +435,13 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
     return <div key={note.id} data-accented={picked || undefined} className={cn("group/sidebar-row flex items-center rounded-md", picked && "bg-accent ring-1 ring-primary/40")} {...dragProps(item)}>
       <ContextMenu>
         <ContextMenuTrigger className="flex min-w-0 flex-1">
-          <NoteLink noteId={note.id} aria-current={pathname === `/app/note/${note.id}` ? "page" : undefined}
-            title={note.title} className={cn("tree-item min-w-0 flex-1", pathname === `/app/note/${note.id}` && "active")} draggable={false}
-            onClick={e => { setSelectedFolder(null); if (multiSelect(e)) { e.preventDefault(); toggleSelected(note.id); } else clearSelection(); }}>
-            <IconFile size={14} className="shrink-0" /><span className="truncate">{note.title}</span>
-          </NoteLink>
+          <Tip label={note.title} side="right">
+            <NoteLink noteId={note.id} aria-current={pathname === `/app/note/${note.id}` ? "page" : undefined}
+              className={cn("tree-item min-w-0 flex-1", pathname === `/app/note/${note.id}` && "active")} draggable={false}
+              onClick={e => { setSelectedFolder(null); if (multiSelect(e)) { e.preventDefault(); toggleSelected(note.id); } else clearSelection(); }}>
+              <IconFile size={14} className="shrink-0" /><span className="truncate">{note.title}</span>
+            </NoteLink>
+          </Tip>
         </ContextMenuTrigger>
         <ContextMenuContent>{actions(item)}</ContextMenuContent>
       </ContextMenu>{menu(item)}
@@ -461,17 +468,19 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
       <div data-accented={(dropTarget === path || selectedFolder === path) || undefined} className={cn("group/sidebar-row flex items-center rounded-md", (dropTarget === path || selectedFolder === path) && "bg-accent", dropTarget === path && "ring-1 ring-primary")} {...dropProps(path)} {...dragProps(item)}>
         <ContextMenu>
           <ContextMenuTrigger className="flex min-w-0 flex-1">
-            <button className="tree-item min-w-0 flex-1" title={path} aria-expanded={open} aria-pressed={selectedFolder === path} onClick={() => {
-              setSelectedFolder(path);
-              clearSelection();
-              setExpanded(prev => {
-                const next = new Set(prev); if (next.has(path)) next.delete(path); else next.add(path); return next;
-              });
-            }}>
-              <IconChevron size={12} className={cn(open && "rotate-90")} />
-              <IconFolder size={14} filled={hasItems(path)} className={cn(hasItems(path) && "text-primary")} />
-              <span className="truncate">{item.name}</span>
-            </button>
+            <Tip label={path} side="right">
+              <button className="tree-item min-w-0 flex-1" aria-expanded={open} aria-pressed={selectedFolder === path} onClick={() => {
+                setSelectedFolder(path);
+                clearSelection();
+                setExpanded(prev => {
+                  const next = new Set(prev); if (next.has(path)) next.delete(path); else next.add(path); return next;
+                });
+              }}>
+                <IconChevron size={12} className={cn(open && "rotate-90")} />
+                <IconFolder size={14} filled={hasItems(path)} className={cn(hasItems(path) && "text-primary")} />
+                <span className="truncate">{item.name}</span>
+              </button>
+            </Tip>
           </ContextMenuTrigger>
           <ContextMenuContent>{actions(item)}</ContextMenuContent>
         </ContextMenu>{menu(item)}
@@ -489,7 +498,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
           value={filter}
           onChange={e => changeFilter(e.target.value)}
           onKeyDown={e => { if (e.key === "Escape" && filter) { e.preventDefault(); changeFilter(""); } }}
-          className="h-7 border-transparent bg-muted/50 pr-7 text-xs shadow-none focus-visible:border-border"
+          className="border-transparent bg-muted/50 pr-8 text-xs shadow-none focus-visible:border-border"
         />
         {filter && (
           <button type="button" aria-label="Clear filter" onClick={() => changeFilter("")}
@@ -522,7 +531,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
               className={cn("tree-item min-w-0 flex-1", (dropTarget === "" || selectedFolder === "") && "bg-accent", dropTarget === "" && "ring-1 ring-primary")}>
               <IconFolder size={14} />Files
             </button>
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Collapse folders" title="Collapse folders" onClick={() => setExpanded(new Set())}><IconFold /></Button>
+            <Tip label="Collapse folders"><Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Collapse folders" onClick={() => setExpanded(new Set())}><IconFold /></Button></Tip>
           </div>
           {folders.filter(f => !parentOf(f) && shownFolder(f)).map(folderRow)}
           {notes.filter(n => !n.folder && shownNote(n)).map(noteRow)}
@@ -557,7 +566,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
         ) : trash.map(n => (
           <div key={n.id} onClick={e => { if (multiSelect(e)) toggleSelected(n.id); else setSelected(new Set([n.id])); }}
             className={cn("flex items-center gap-1 rounded-md px-2 ", selected.has(n.id) && "bg-accent ring-1 ring-primary/40")}>
-            <span className="min-w-0 flex-1 truncate text-xs" title={n.title}>{n.title}</span>
+            <Tip label={n.title} side="right"><span className="min-w-0 flex-1 truncate text-xs">{n.title}</span></Tip>
             <Button variant="ghost" size="sm" onClick={async e => {
               e.stopPropagation(); clearSelection();
               setBusy(true);
@@ -580,7 +589,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
 
   const financeNav = (<>
     <div className="px-2 pb-2">
-      <Button className="h-9 w-full" onClick={addTransaction}>
+      <Button size="lg" className="w-full" onClick={addTransaction}>
         <IconPlus aria-hidden="true" data-icon="inline-start" />
         Add transaction
       </Button>
@@ -637,130 +646,140 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
 
   const activityRail = (
     <nav aria-label="Workspace" className="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-border py-2">
-      <Link
-        href="/app"
-        aria-label="Home"
-        title="Home"
-        className={cn(
-          "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-          pathname === "/app" && "bg-accent text-foreground"
-        )}
-      >
-        <IconHome size={16} />
-      </Link>
+      <Tip label="Home" side="right">
+        <Link
+          href="/app"
+          aria-label="Home"
+          className={cn(
+            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+            pathname === "/app" && "bg-accent text-foreground"
+          )}
+        >
+          <IconHome size={16} />
+        </Link>
+      </Tip>
       {/* Files icon: goes back to file list (expands panel if collapsed) */}
-      <button
-        type="button"
-        aria-label="Files"
-        title="Files"
-        className={cn(
-          "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-          onNotePage && fileView === "files" && "bg-accent text-foreground"
-        )}
-        onClick={() => {
-          setFileView("files");
-          clearSelection();
-          if (collapsed) onExpand();
-          if (onFinance || onHome) openFilesFromHome();
-        }}
-      >
-        <IconFile size={16} />
-      </button>
-      <button
-        type="button"
-        aria-label="Search notes"
-        title="Search notes"
-        className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-        onClick={activateSearch}
-      >
-        <IconSearch size={16} />
-      </button>
-      <button
-        type="button"
-        aria-label="Trash"
-        title="Trash"
-        className={cn(
-          "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-          !onFinance && fileView === "trash" && !collapsed && "bg-accent text-foreground"
-        )}
-        onClick={() => {
-          setFileView("trash");
-          clearSelection();
-          if (collapsed) onExpand();
-          if (onFinance || onHome) openFilesFromHome();
-        }}
-      >
-        <IconTrash size={16} />
-      </button>
-      <Link
-        href="/app/graph"
-        aria-label="Graph"
-        title="Graph"
-        className={cn(
-          "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-          pathname === "/app/graph" && "bg-accent text-foreground"
-        )}
-      >
-        <IconGraph size={16} />
-      </Link>
-      <Link
-        href="/app/calendar"
-        aria-label="Calendar"
-        title="Calendar"
-        className={cn(
-          "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-          pathname === "/app/calendar" && "bg-accent text-foreground"
-        )}
-      >
-        <IconCalendarMonth size={16} />
-      </Link>
-      <Link
-        href="/app/tasks"
-        aria-label="Tasks"
-        title="Tasks"
-        className={cn(
-          "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-          pathname === "/app/tasks" && "bg-accent text-foreground"
-        )}
-      >
-        <IconChecklist size={16} />
-      </Link>
-      <Link
-        href="/app/finance"
-        aria-label="Finance"
-        title="Finance"
-        aria-current={pathname === "/app/finance" ? "page" : undefined}
-        className={cn(
-          "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-          pathname === "/app/finance" && "bg-accent text-foreground"
-        )}
-      >
-        <IconWallet size={16} />
-      </Link>
-      {onFinance && collapsed && (
+      <Tip label="Files" side="right">
         <button
           type="button"
-          aria-label="Add transaction"
-          title="Add transaction"
-          className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground transition-transform duration-150 ease-out hover:bg-primary/90 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none"
-          onClick={addTransaction}
+          aria-label="Files"
+          className={cn(
+            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+            onNotePage && fileView === "files" && "bg-accent text-foreground"
+          )}
+          onClick={() => {
+            setFileView("files");
+            clearSelection();
+            if (collapsed) onExpand();
+            if (onFinance || onHome) openFilesFromHome();
+          }}
         >
-          <IconPlus size={16} aria-hidden="true" />
+          <IconFile size={16} />
         </button>
+      </Tip>
+      <Tip label="Search notes" side="right">
+        <button
+          type="button"
+          aria-label="Search notes"
+          className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          onClick={activateSearch}
+        >
+          <IconSearch size={16} />
+        </button>
+      </Tip>
+      <Tip label="Trash" side="right">
+        <button
+          type="button"
+          aria-label="Trash"
+          className={cn(
+            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+            !onFinance && fileView === "trash" && !collapsed && "bg-accent text-foreground"
+          )}
+          onClick={() => {
+            setFileView("trash");
+            clearSelection();
+            if (collapsed) onExpand();
+            if (onFinance || onHome) openFilesFromHome();
+          }}
+        >
+          <IconTrash size={16} />
+        </button>
+      </Tip>
+      <Tip label="Graph" side="right">
+        <Link
+          href="/app/graph"
+          aria-label="Graph"
+          className={cn(
+            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+            pathname === "/app/graph" && "bg-accent text-foreground"
+          )}
+        >
+          <IconGraph size={16} />
+        </Link>
+      </Tip>
+      <Tip label="Calendar" side="right">
+        <Link
+          href="/app/calendar"
+          aria-label="Calendar"
+          className={cn(
+            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+            pathname === "/app/calendar" && "bg-accent text-foreground"
+          )}
+        >
+          <IconCalendarMonth size={16} />
+        </Link>
+      </Tip>
+      <Tip label="Tasks" side="right">
+        <Link
+          href="/app/tasks"
+          aria-label="Tasks"
+          className={cn(
+            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+            pathname === "/app/tasks" && "bg-accent text-foreground"
+          )}
+        >
+          <IconChecklist size={16} />
+        </Link>
+      </Tip>
+      <Tip label="Finance" side="right">
+        <Link
+          href="/app/finance"
+          aria-label="Finance"
+          aria-current={pathname === "/app/finance" ? "page" : undefined}
+          className={cn(
+            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+            pathname === "/app/finance" && "bg-accent text-foreground"
+          )}
+        >
+          <IconWallet size={16} />
+        </Link>
+      </Tip>
+      {onFinance && collapsed && (
+        <Tip label="Add transaction" side="right">
+          <button
+            type="button"
+            aria-label="Add transaction"
+            className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground transition-transform duration-150 ease-out hover:bg-primary/90 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none"
+            onClick={addTransaction}
+          >
+            <IconPlus size={16} aria-hidden="true" />
+          </button>
+        </Tip>
       )}
       <div className="mt-auto flex flex-col items-center gap-1">
         <UpdateRailButton />
-        <Link
-          href="/app/agent"
-          aria-label="Agent access"
-          title="Agent access"
-          className={cn(
-            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-            pathname === "/app/agent" && "bg-accent text-foreground"
-          )}
-        >
-          <IconBot size={16} />
-        </Link>
+        <Tip label="Agent access" side="right">
+          <Link
+            href="/app/agent"
+            aria-label="Agent access"
+            className={cn(
+              "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+              pathname === "/app/agent" && "bg-accent text-foreground"
+            )}
+          >
+            <IconBot size={16} />
+          </Link>
+        </Tip>
         <SettingsUpdateLink active={pathname === "/app/settings"} />
       </div>
     </nav>
@@ -780,13 +799,24 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
       <aside
         id="file-sidebar"
         aria-label="Sidebar"
+        style={collapsed ? undefined : { width: `min(${sidebarWidth.width}px, 50vw)` }}
         className={cn(
-          "flex shrink-0 border-r border-border bg-sidebar transition-[width] duration-150 ease-out",
-          collapsed ? "w-11" : "w-[17.75rem]"
+          "relative flex shrink-0 border-r border-border bg-sidebar",
+          !sidebarWidth.resizing && "transition-[width] duration-150 ease-out motion-reduce:transition-none",
+          collapsed && "w-11"
         )}
       >
         {activityRail}
         {!collapsed && filePanel}
+        {!collapsed && (
+          <div
+            {...sidebarWidth.separatorProps}
+            className={cn(
+              "absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-1/2 after:w-px after:-translate-x-1/2 after:transition-colors hover:after:bg-primary/50 focus-visible:after:w-0.5 focus-visible:after:bg-ring",
+              sidebarWidth.resizing && "after:bg-primary"
+            )}
+          />
+        )}
       </aside>
     )}
 

@@ -351,6 +351,9 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 
 .fade-in { animation: fadeIn 0.15s ease-out; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+/* Fast loads finish before this shows, so quick navigations don't flash a loader. */
+.loader-delayed { animation: loaderIn 0.2s ease-out 0.3s both; }
+@keyframes loaderIn { from { opacity: 0; } to { opacity: 1; } }
 
 @theme inline {
   --font-sans: var(--type-interface-body);
@@ -432,10 +435,14 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
   white-space: nowrap;
 }
 :where(button, a):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .fade-in { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fade-in { animation: none; } .loader-delayed { animation-duration: 1ms; } }
+/* One touch height for every control so rows line up; tab triggers fill their list.
+   Trigger wrappers replace data-slot="button", so match the button's own class. */
 @media (pointer: coarse) {
-  button, [data-slot="button"], .tree-item { min-height: 44px; }
-  [data-slot="button"]:has(svg:only-child) { min-width: 44px; }
+  button, .group\/button, [data-slot="input"], [data-slot="select-trigger"], [data-slot="native-select"], [data-slot="input-group"], [data-slot="toggle"], .tree-item { min-height: 40px; }
+  .group\/button:has(> svg:only-child), [data-slot="toggle"] { min-width: 40px; }
+  [data-slot="tabs-list"] { height: 40px; }
+  [data-slot="tabs-trigger"] { min-height: 0; }
 }
 @media (hover: hover) and (pointer: fine) {
   .sidebar-row-action { opacity: 0; }

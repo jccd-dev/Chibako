@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { IconPlus, IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { ActivityOrb, LoadingStatus } from "@/components/LoadingStatus";
+import { ActivityOrb } from "@/components/LoadingStatus";
 import { cn } from "@/lib/utils";
 import { noteTreeCache } from "@/features/notes/note-tree-cache";
 import { readTabs, restoreNoteTabs, saveTabs, type NoteTab } from "@/features/notes/note-tabs-state";
@@ -27,7 +27,7 @@ export function NoteTabs() {
   const [tabs, setTabs] = useState<NoteTab[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [navigating, startNavigation] = useTransition();
+  const [, startNavigation] = useTransition();
   const treeCache = useMemo(() => noteTreeCache(async () => {
     const response = await fetch("/api/notes");
     if (!response.ok) throw new Error("Could not load notes");
@@ -239,7 +239,7 @@ export function NoteTabs() {
               }}
               onDragEnd={endDrag}
               className={cn(
-                "group relative flex h-8 min-w-0 max-w-48 flex-1 items-center rounded-md",
+                "group relative flex h-8 min-w-0 max-w-48 pointer-coarse:h-10 flex-1 items-center rounded-md",
                 active
                   ? "bg-muted text-foreground"
                   : "text-muted-foreground hover:bg-muted/60",
@@ -269,8 +269,8 @@ export function NoteTabs() {
                 type="button"
                 aria-label={`Close ${tab.title} tab`}
                 className={cn(
-                  "mr-1 rounded p-1 text-muted-foreground transition hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50",
-                  active ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+                  "mr-1 rounded p-1 text-muted-foreground transition pointer-coarse:px-2.5 hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50",
+                  active ? "opacity-100" : "opacity-0 group-hover:opacity-100 pointer-coarse:hidden",
                 )}
                 onClick={() => closeTab(tab.id)}
               >
@@ -279,7 +279,6 @@ export function NoteTabs() {
             </div>
           );
         })}
-        {navigating && <LoadingStatus size={16} className="shrink-0"><span className="sr-only">Opening note…</span></LoadingStatus>}
         <Button
           variant="ghost"
           size="icon"

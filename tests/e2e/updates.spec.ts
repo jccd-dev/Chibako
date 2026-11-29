@@ -80,7 +80,8 @@ test("sidebar rail badge shows the available version above Agent and opens the u
 
   const badge = page.getByRole("button", { name: "Update available: v0.1.2" });
   await expect(badge).toBeVisible();
-  await expect(badge).toHaveAttribute("title", "Update available: v0.1.2");
+  await badge.hover();
+  await expect(page.locator("[data-slot=tooltip-content]")).toHaveText("Update available: v0.1.2");
   const badgeBox = await badge.boundingBox();
   const agentBox = await page.getByRole("link", { name: "Agent access" }).boundingBox();
   expect(badgeBox && agentBox && badgeBox.y < agentBox.y).toBe(true);

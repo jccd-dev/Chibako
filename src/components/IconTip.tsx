@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   Tooltip,
   TooltipTrigger,
@@ -51,6 +51,20 @@ export function IconTip({
         {label}
         {kbd && <span className="kbd">{kbd}</span>}
       </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** Themed tooltip around an existing focusable element (link, button, row). */
+export function Tip({ label, side = "top", children }: {
+  label: ReactNode;
+  side?: "top" | "right" | "bottom" | "left";
+  children: ReactElement;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side={side} className="[overflow-wrap:anywhere]">{label}</TooltipContent>
     </Tooltip>
   );
 }
