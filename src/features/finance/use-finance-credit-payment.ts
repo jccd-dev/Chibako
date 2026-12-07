@@ -8,6 +8,7 @@ import { financeJson } from "./client-json";
 import { previewCents } from "./money";
 import { decimalPHPInput, formatPHP, localCalendarDate } from "./presentation";
 import { cashbackSplit } from "./cashback-split";
+import { notifyFinanceChanged } from "./finance-changed";
 
 interface Pick { on: boolean; amount: string; date: string }
 
@@ -70,7 +71,7 @@ export function useFinanceCreditPayment(card: FinanceAccount, cycle: FinanceCred
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, request_id: pending.current.requestId }),
       }).then(financeJson<{ account: FinanceAccount }>);
       pending.current = null;
-      window.dispatchEvent(new Event("finance-changed"));
+      notifyFinanceChanged();
       onSaved();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not record payment. Your entries are kept; retry safely.");

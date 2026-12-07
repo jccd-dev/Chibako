@@ -6,6 +6,7 @@ import { postAdjustmentSchema } from "./movement-types";
 import { decimalCents, exactCents } from "./money";
 import { localCalendarDate } from "./presentation";
 import type { FinanceActivityController } from "./use-finance-activity";
+import { useFinanceRevision } from "./finance-changed";
 
 export function useFinanceAdjustment(activity: FinanceActivityController, accountId: string | null, maintainingBalance?: string) {
   const [account, setAccount] = useState<FinanceAccount | null>(null);
@@ -15,6 +16,7 @@ export function useFinanceAdjustment(activity: FinanceActivityController, accoun
   const [loadError, setLoadError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [refreshKey, setRefreshKey] = useState(0);
+  const revision = useFinanceRevision();
   const refresh = useCallback(() => setRefreshKey(value => value + 1), []);
   const [previousAccountId, setPreviousAccountId] = useState(accountId);
   if (previousAccountId !== accountId) {
@@ -36,7 +38,7 @@ export function useFinanceAdjustment(activity: FinanceActivityController, accoun
       if (!abort.signal.aborted) setAccount(result.account);
     }).catch(error => { if (!abort.signal.aborted) setLoadError(error instanceof Error ? error.message : "Could not load current balance."); });
     return () => abort.abort();
-  }, [accountId, refreshKey]);
+  }, [accountId, refreshKey, revision]);
   let expectedBalance: number | null = null;
   let difference: number | null = null;
   if (account && (maintainingBalance === undefined || createAccountSchema.shape.maintaining_balance.safeParse(maintainingBalance).success)) {

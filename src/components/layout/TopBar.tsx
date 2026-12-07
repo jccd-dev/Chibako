@@ -11,6 +11,7 @@ import { useTheme } from "@/components/providers/ThemeProvider";
 import { IconTip } from "@/components/IconTip";
 import { NoteTabs } from "@/features/notes/components/NoteTabs";
 import { ShortcutsDialog } from "@/components/layout/ShortcutsDialog";
+import { cn } from "@/lib/utils";
 import {
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
@@ -22,7 +23,7 @@ export function TopBar({
   onToggleSidebar,
 }: {
   sidebarOpen: boolean;
-  /** Omitted where the file panel cannot open (desktop Home). */
+  /** Omitted where the sidebar cannot open (desktop Home, mobile Finance). */
   onToggleSidebar?: () => void;
 }) {
   const pathname = usePathname();
@@ -30,6 +31,7 @@ export function TopBar({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
   const onNotePage = pathname?.startsWith("/app/note") ?? false;
+  const onFinance = pathname === "/app/finance";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -52,7 +54,7 @@ export function TopBar({
   }, []);
 
   return (
-    <header className="flex h-11 min-w-0 items-center border-b border-border px-2 sm:px-3">
+    <header className={cn("h-11 min-w-0 items-center border-b border-border px-2 sm:px-3", onFinance ? "hidden md:flex" : "flex")}>
       <div className="flex h-full min-w-0 flex-1 items-center gap-1">
         {onToggleSidebar && <IconTip
           label={sidebarOpen ? "Hide left sidebar" : "Show left sidebar"}

@@ -8,6 +8,7 @@ import { decimalCents } from "./money";
 import { financeBalanceShortfall } from "./balance-gate";
 import { decimalPHPInput, localCalendarDate, formatPHP } from "./presentation";
 import type { FinanceActivityController } from "./use-finance-activity";
+import { notifyFinanceChanged, useOnFinanceChanged } from "./finance-changed";
 
 export function useFinanceObligations(activity: FinanceActivityController) {
   const [page, setPage] = useState<FinanceObligationList | null>(null);
@@ -49,23 +50,37 @@ export function useFinanceObligations(activity: FinanceActivityController) {
     } catch (error) { if (run === historySequence.current) setHistoryError(error instanceof Error ? error.message : "Could not load payment history."); }
     finally { if (run === historySequence.current) setHistoryLoading(false); }
   }
-  const refresh = useCallback(async () => {
+  // Reloads triggered by a finance change keep the current list on screen; only a new query or `refresh` shows loading.
+  const queryKey = `${offset}:${archived}:${overdue}`;
+  const [previousQueryKey, setPreviousQueryKey] = useState(queryKey);
+  if (previousQueryKey !== queryKey) { setPreviousQueryKey(queryKey); setLoading(true); setLoadError(""); }
+  const load = useCallback(async () => {
     const run = ++sequence.current;
-    setLoading(true); setLoadError("");
     try {
       const result = await fetch(`/api/finance/obligations?limit=25&offset=${offset}&archived=${archived}&overdue=${overdue}`).then(financeJson<FinanceObligationList>);
       if (run !== sequence.current) return;
       if (offset > 0 && offset >= result.total) { setOffset(Math.max(0, Math.floor((result.total - 1) / 25) * 25)); return; }
-      setPage(result);
+      setPage(result); setLoadError("");
     } catch (error) { if (run === sequence.current) setLoadError(error instanceof Error ? error.message : "Could not load obligations."); }
     finally { if (run === sequence.current) setLoading(false); }
   }, [offset, archived, overdue]);
+  const refresh = useCallback(() => { setLoading(true); setLoadError(""); return load(); }, [load]);
   useEffect(() => {
     const requests = sequence;
-    const changed = () => { void refresh(); };
-    changed(); window.addEventListener("finance-changed", changed);
-    return () => { requests.current++; window.removeEventListener("finance-changed", changed); };
-  }, [refresh]);
+    const initial = () => { void load(); };
+    initial();
+    return () => { requests.current++; };
+  }, [load]);
+  // Keep the open obligation's balance and money movements current without touching the edit form.
+  useOnFinanceChanged(() => {
+    void load();
+    if (!editing) return;
+    const run = inspection.current;
+    fetch(`/api/finance/obligations/${editing.id}`).then(financeJson<{ obligation: FinanceObligation }>)
+      .then(result => { if (run === inspection.current) setEditing(result.obligation); })
+      .catch(error => { if (run === inspection.current) setSaveError(error instanceof Error ? error.message : "Could not refresh obligation."); });
+    void loadHistory(editing.id, 0);
+  });
   function populate(record: FinanceObligation) { setEditing(record); setKind(record.kind); setName(record.name); setDueDate(record.due_date ?? ""); setCounterparty(record.counterparty_type); setNotes(record.notes); }
   function resetDraft() {
     pending.current = null; paymentPending.current = null; closePending.current = null; deletePending.current = null;
@@ -175,9 +190,7 @@ export function useFinanceObligations(activity: FinanceActivityController) {
       setAmount(""); setAccountId(""); setDate(localCalendarDate()); setText(""); setPSelected(null); setPSource("new");
       const balances = result.balances.map(balance => `${activity.accounts.find(account => account.id === balance.account_id)?.name ?? "Account"}: ${formatPHP(balance.balance_cents)}`).join("; ");
       setNotice(`Principal ${editing.kind === "debt" ? "payment" : "collection"} recorded. ${balances}. Remaining principal: ${formatPHP(result.obligation.outstanding_cents)}.${result.warnings.length ? ` Warnings: ${result.warnings.join("; ")}.` : ""} Corrections happen through Activity and restore remaining principal.`);
-      setHistory(null); void loadHistory(result.obligation.id, 0);
-      await Promise.all([refresh(), activity.refreshHistory(), activity.refreshTotals()]);
-      window.dispatchEvent(new Event("finance-changed"));
+      notifyFinanceChanged();
       return result;
     } catch (error) { setSaveError(error instanceof Error ? error.message : "Could not record the payment."); return null; }
     finally { saving.current = false; setBusy(false); }
@@ -227,8 +240,7 @@ export function useFinanceObligations(activity: FinanceActivityController) {
       populate(result.obligation); setPanel("definition");
       setClosureReview(null); setAmount(""); setCloseReason("");
       setNotice(`Remaining principal written off. No cash movement, income or spending was recorded. Paid and written-off amounts stay distinct. Remaining principal: ${formatPHP(result.obligation.outstanding_cents)}.`);
-      setHistory(null); void loadHistory(result.obligation.id, 0);
-      await refresh(); window.dispatchEvent(new Event("finance-changed"));
+      notifyFinanceChanged();
       return result.obligation;
     } catch (error) { setSaveError(error instanceof Error ? error.message : "Could not close the obligation."); return null; }
     finally { saving.current = false; setBusy(false); }
@@ -249,7 +261,7 @@ export function useFinanceObligations(activity: FinanceActivityController) {
     try {
       const result = await fetch(`/api/finance/obligations${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, request_id: pending.current.requestId }) }).then(financeJson<{ obligation: FinanceObligation }>);
       pending.current = null; populate(result.obligation); setPanel("definition");
-      await refresh(); window.dispatchEvent(new Event("finance-changed")); return result.obligation;
+      notifyFinanceChanged(); return result.obligation;
     } catch (error) { setSaveError(error instanceof Error ? error.message : "Could not save obligation."); return null; }
     finally { saving.current = false; setBusy(false); }
   }
@@ -266,16 +278,17 @@ export function useFinanceObligations(activity: FinanceActivityController) {
         const result = await activity.postObligation(input);
         if (!result) return;
         if (another) { openCreate(kind); setAccountId(accountId); setDate(date); }
-        else { populate(result.obligation); setPanel("definition"); }
+        else { populate(result.obligation); setPanel("definition"); void loadHistory(result.obligation.id, 0); }
         setNotice(`Cash movement recorded. Outstanding principal: ${formatPHP(result.obligation.outstanding_cents)}.${another ? " Enter the next entry." : " Inspect corrections in Activity."}`);
-        await refresh(); return true;
+        return true;
       } finally { saving.current = false; }
     }
     const paid = alreadyPaid.trim() || "0";
     if (!(cents(paid) >= 0 && cents(paid) <= cents(amount))) { setErrors({ already_paid: "Already paid must be an amount from zero up to the total." }); return; }
     const input = { kind, ...details, principal: amount, already_paid: paid };
-    if (validate(input, createObligationSchema) && await mutate(input)) {
-      if (another) openCreate(kind);
+    const created = validate(input, createObligationSchema) ? await mutate(input) : null;
+    if (created) {
+      if (another) openCreate(kind); else void loadHistory(created.id, 0);
       setNotice("Obligation saved. No cash moved."); return true;
     }
   }
@@ -292,7 +305,7 @@ export function useFinanceObligations(activity: FinanceActivityController) {
         if (result) {
           populate(result.obligation); setPanel("definition"); setAmount("");
           setNotice(`Cash movement recorded. Outstanding principal: ${formatPHP(result.obligation.outstanding_cents)}. Inspect corrections in Activity.`);
-          await refresh(); return true;
+          return true;
         }
       } finally { saving.current = false; }
     } else {
@@ -308,9 +321,10 @@ export function useFinanceObligations(activity: FinanceActivityController) {
     saving.current = true; setBusy(true); setSaveError("");
     try {
       await fetch(`/api/finance/obligations/${target.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, request_id: deletePending.current.requestId }) }).then(financeJson<{ deleted: true; id: string }>);
-      deletePending.current = null; close();
+      deletePending.current = null;
+      notifyFinanceChanged(); // before closing, so the open obligation's own reload is dropped instead of hitting a 404
+      close();
       setNotice(`${target.name} was deleted permanently. No account balance changed.`);
-      await refresh(); window.dispatchEvent(new Event("finance-changed"));
       return true;
     } catch (error) { setSaveError(error instanceof Error ? error.message : "Could not delete the obligation."); return false; }
     finally { saving.current = false; setBusy(false); }

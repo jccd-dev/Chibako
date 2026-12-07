@@ -11,10 +11,13 @@ import { financeJson } from "./client-json";
 import { decimalCents } from "./money";
 import { financeBalanceShortfall } from "./balance-gate";
 import { decimalPHPInput, localCalendarDate } from "./presentation";
+import { useFinanceRevision } from "./finance-changed";
 
-export function useFinancePlanEntry(plan: FinancePlan | null, activity: FinanceActivityController, planning: FinancePlanningController, obligation: FinanceObligation | null, onClose: () => void) {
+export function useFinancePlanEntry(plan: FinancePlan | null, activity: FinanceActivityController, planning: FinancePlanningController, obligation: FinanceObligation | null, onClose: () => void, options: { startWithPost?: boolean } = {}) {
   const linked = !!plan?.obligation_id;
-  const [mode, setMode] = useState<"edit" | "post" | "match" | "cancel">(plan?.status === "pending" ? "post" : "edit");
+  const revision = useFinanceRevision();
+  // "review" shows the record and its actions; post, match and cancel run in dialogs over it, edit in place.
+  const [mode, setMode] = useState<"review" | "edit" | "post" | "match" | "cancel">(plan?.status === "pending" ? options.startWithPost ? "post" : "review" : "edit");
   const [type, setType] = useState<"income" | "expense">(plan?.type ?? "expense");
   const [amount, setAmount] = useState(plan ? decimalPHPInput(plan.amount_cents) : "");
   const [account, setAccount] = useState(plan?.account_id ?? "");
@@ -61,7 +64,7 @@ export function useFinancePlanEntry(plan: FinancePlan | null, activity: FinanceA
       .catch(e => { if (!abort.signal.aborted) setCashError(e instanceof Error ? e.message : "Could not load payment activity."); })
       .finally(() => { if (!abort.signal.aborted) setCashLoading(false); });
     return () => abort.abort();
-  }, [linked, mode, cashSource, cashOffset, cashReload, planType]);
+  }, [linked, mode, cashSource, cashOffset, cashReload, planType, revision]);
 
   const shortfall = mode === "post" && type === "expense" && cashSource === "new"
     ? financeBalanceShortfall({ accounts, account_id: account, amount, newly_posted_fee_amount: linked && feeType === "expense" ? feeAmount : "", subject: "payment" })
@@ -87,6 +90,8 @@ export function useFinancePlanEntry(plan: FinancePlan | null, activity: FinanceA
     const result = await planning.save(plan?.id ?? null, mode === "post" ? "post" : plan ? "edit" : "create", mode === "post" ? actual : plan ? { ...fields, version: plan.version } : fields);
     if (!result) return;
     if (another && !plan) { setAmount(""); setText(""); requestAnimationFrame(() => document.getElementById("plan-amount")?.focus()); }
+    // Opened by a row's Confirm shortcut: once confirmed, go straight back to the drawer.
+    else if (mode === "post") { if (options.startWithPost) onClose(); else changeMode("review"); }
     else onClose();
   }
   function changeMode(value: typeof mode) { planning.resetSave(); setErrors({}); setMode(value); setAmount(plan ? decimalPHPInput(plan.amount_cents) : ""); setAccount(plan?.account_id ?? ""); setFeeAmount(""); setFeeCategoryId(""); setFeeSubcategoryId(""); setFeeType("expense"); setCashSource("new"); setCashPick(null); setCashPage(null); setCashError(""); setCashOffset(0); }

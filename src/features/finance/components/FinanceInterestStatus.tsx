@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { financeJson } from "../client-json";
+import { useFinanceRevision } from "../finance-changed";
 import { formatHistoryDate, formatPHP } from "../presentation";
 import type { FinanceAccount } from "../types";
 
@@ -13,6 +14,7 @@ export const interestFrequencyLabels = { daily: "Daily", monthly: "Monthly", qua
 export function FinanceInterestStatus({ account }: { account: FinanceAccount }) {
   const [status, setStatus] = useState<InterestStatus | null>(null);
   const [error, setError] = useState("");
+  const revision = useFinanceRevision();
   useEffect(() => {
     const abort = new AbortController();
     void fetch(`/api/finance/accounts/${account.id}/interest`, { signal: abort.signal })
@@ -22,7 +24,7 @@ export function FinanceInterestStatus({ account }: { account: FinanceAccount }) 
         if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load interest status.");
       });
     return () => abort.abort();
-  }, [account.id]);
+  }, [account.id, revision]);
 
   const { interest } = account;
   if (!interest && !error && !status?.next_payout_date && !status?.automatic_error) return null;

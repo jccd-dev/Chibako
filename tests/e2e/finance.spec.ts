@@ -148,20 +148,24 @@ test("goal withdrawals validate available money and show progress", async ({ pag
   const row = page.getByRole("button", { name: new RegExp(`^Edit goal ${goal.name}:`) });
   await expect(row).toContainText("25%");
   await row.click();
-  await page.getByLabel("Action", { exact: true }).selectOption("withdrawal");
+  // Withdrawing opens its own modal over the goal drawer, which stays put underneath.
+  await page.getByRole("button", { name: "Withdraw", exact: true }).click();
+  const modal = page.getByRole("dialog", { name: "Withdraw" });
+  await expect(modal.getByLabel("Action", { exact: true })).toHaveValue("withdrawal");
   await pickAccount(page, "Destination account", account.name);
-  await expect(page.getByText(/Available to withdraw:/)).toBeVisible();
-  await page.locator("#goal-movement-amount").fill("25.01");
+  await expect(modal.getByText(/Available to withdraw:/)).toBeVisible();
+  await modal.locator("#goal-movement-amount").fill("25.01");
   let submitted = 0;
   page.on("request", request => {
     if (request.method() === "POST" && request.url().endsWith(`/goals/${goal.id}/movements`)) submitted++;
   });
-  await page.getByRole("button", { name: "Withdraw", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Amount exceeds the money in this goal. Available:");
+  await modal.getByRole("button", { name: "Withdraw", exact: true }).click();
+  await expect(modal.getByRole("alert")).toContainText("Amount exceeds the money in this goal. Available:");
   expect(submitted).toBe(0);
-  await page.locator("#goal-movement-amount").fill("25");
-  await page.getByRole("button", { name: "Withdraw", exact: true }).click();
-  await expect(page.locator("#goal-movement-amount")).toHaveValue("");
+  await modal.locator("#goal-movement-amount").fill("25");
+  await modal.getByRole("button", { name: "Withdraw", exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
   const refreshed = await (await page.request.get(`/api/finance/goals/${goal.id}`)).json();
   expect(refreshed.goal.saved_cents).toBe(0);
   // Money went back to its source, so the mistaken goal can be deleted for good.
@@ -184,17 +188,34 @@ for (const device of ["desktop", "mobile"]) test(device + " finance account work
   // Phones get an adaptive floating bottom bar; desktop keeps Add transaction in the sidebar.
   const bar = page.getByRole("navigation", { name: "Mobile navigation" });
   if (device === "mobile") {
+    const assertNoLeftSidebar = async () => {
+      await expect(page.getByRole("button", { name: /left sidebar/i })).toHaveCount(0);
+      await expect(page.locator("#file-sidebar")).toHaveCount(0);
+      await expect(page.getByRole("navigation", { name: "Finance views" })).toHaveCount(0);
+    };
+    await assertNoLeftSidebar();
     await bar.getByRole("link", { name: "History", exact: true }).click();
     await expect(bar.getByRole("link", { name: "History", exact: true })).toHaveAttribute("aria-current", "page");
+    await assertNoLeftSidebar();
+    await bar.getByRole("link", { name: "Planning", exact: true }).click();
+    await expect(bar.getByRole("link", { name: "Planning", exact: true })).toHaveAttribute("aria-current", "page");
+    await assertNoLeftSidebar();
+    await bar.getByRole("link", { name: "Accounts", exact: true }).click();
+    await expect(bar.getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute("aria-current", "page");
+    await assertNoLeftSidebar();
     // The Next dev indicator covers the bottom-left corner in dev builds, so activate by keyboard.
     await bar.getByRole("link", { name: "Overview", exact: true }).press("Enter");
     await expect(page).toHaveURL(/tab=overview/);
+    await assertNoLeftSidebar();
     // All-navs launcher opens and right-side CTA morphs to Close navigation.
     await bar.getByRole("button", { name: "All navigation", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "All navigation", exact: true })).toBeVisible();
     await bar.getByRole("button", { name: "Close navigation", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "All navigation", exact: true })).toHaveCount(0);
-  } else await expect(bar).toBeHidden();
+  } else {
+    await expect(bar).toBeHidden();
+    await expect(page.getByRole("navigation", { name: "Finance views" })).toBeVisible();
+  }
   const before = await (await page.request.get("/api/finance/summary")).json();
   // The vault is shared across runs, so suffix names to keep "View <name>" unique.
   const run = randomUUID().slice(0, 8);
@@ -570,4 +591,30 @@ test("payment does not discount cashback already included in a confirmed stateme
   const account = (await (await page.request.get(`/api/finance/accounts/${card.id}`)).json()).account;
   expect(account.balance_cents).toBe(0);
   expect(account.remaining_due_cents).toBe(0);
+});
+
+test("confirming a scheduled payment from its dialog updates the schedule drawer without reloading", async ({ page }) => {
+  await authenticate(page);
+  const run = randomUUID().slice(0, 8), cash = `TEST live cash ${run}`, plan = `TEST live plan ${run}`;
+  const account = (await (await page.request.post("/api/finance/accounts", { data: { request_id: randomUUID(), name: cash, kind: "money", currency: "PHP", opening_balance: "500" } })).json()).account;
+  const yesterday = new Date(Date.now() - 86_400_000), pad = (value: number) => String(value).padStart(2, "0");
+  const startDate = `${yesterday.getFullYear()}-${pad(yesterday.getMonth() + 1)}-${pad(yesterday.getDate())}`;
+  const today = new Date();
+  expect((await page.request.post("/api/finance/schedules", { data: { request_id: randomUUID(), type: "expense", account_id: account.id, amount: "20", text: plan, interval_count: 1, interval_unit: "month", start_date: startDate } })).ok()).toBe(true);
+  expect((await page.request.post("/api/finance/plans/catch-up", { data: { request_id: randomUUID(), through_date: `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}` } })).ok()).toBe(true);
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Finance", exact: true }).click();
+  await page.getByRole("link", { name: "Planning", exact: true }).click();
+  await expandFinanceSection(page, "Plans");
+  await page.getByRole("button", { name: `Open ${plan}`, exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: /Recurring expense plan/ });
+  const modal = page.getByRole("dialog", { name: "Log payment" });
+  // Catch-up also prepares next month's occurrence, so confirm yesterday's one by its date.
+  const due = yesterday.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  await drawer.getByRole("button", { name: `Confirm payment due ${due}`, exact: true }).click();
+  await modal.getByRole("button", { name: "Confirm payment", exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  // The payments list follows the change on its own: yesterday's row no longer offers Confirm.
+  await expect(drawer.getByRole("button", { name: `Confirm payment due ${due}`, exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole("button", { name: `Open payment due ${due}`, exact: true })).toContainText("Recorded");
+  expect((await (await page.request.get(`/api/finance/accounts/${account.id}`)).json()).account.balance_cents).toBe(48000);
 });

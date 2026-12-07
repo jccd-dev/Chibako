@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { NoteSummary } from "@/lib/notes";
-import { getDefaultClassNames } from "react-day-picker";
+import { NextMonthButton, getDefaultClassNames } from "react-day-picker";
 import { coversDate, dateToNoteDate, datedNotes, noteDateToDate, rescheduleRange, type DatedNote, type NoteDateRange } from "@/features/calendar/note-dates";
 import { useRangeDrag } from "@/features/calendar/use-range-drag";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
@@ -91,7 +91,9 @@ export function DatedNotesCalendar({ notes, selected, selectedEnd, onSelect, onO
     months: cn(defaultClassNames.months, "relative h-full w-full flex flex-col"),
     month: cn(defaultClassNames.month, "flex h-full w-full flex-col gap-2"),
     month_caption: cn(defaultClassNames.month_caption, "flex h-9 w-full shrink-0 items-center justify-center px-(--cell-size) pointer-coarse:h-11"),
-    button_previous: cn(buttonVariants({ variant: "ghost" }), "size-9 p-0 select-none aria-disabled:opacity-50", defaultClassNames.button_previous),
+    // Today sits in the nav beside the next arrow; the previous arrow keeps the left edge.
+    nav: cn(defaultClassNames.nav, "absolute inset-x-0 top-0 flex w-full items-center justify-end gap-1"),
+    button_previous: cn(buttonVariants({ variant: "ghost" }), "mr-auto size-9 p-0 select-none aria-disabled:opacity-50", defaultClassNames.button_previous),
     button_next: cn(buttonVariants({ variant: "ghost" }), "size-9 p-0 select-none aria-disabled:opacity-50", defaultClassNames.button_next),
     month_grid: cn(defaultClassNames.month_grid, "flex min-h-0 w-full flex-1 flex-col"),
     weeks: cn(defaultClassNames.weeks, "flex min-h-0 w-full flex-1 flex-col"),
@@ -100,6 +102,12 @@ export function DatedNotesCalendar({ notes, selected, selectedEnd, onSelect, onO
     week: cn(defaultClassNames.week, "flex min-h-(--cell-size) w-full flex-1"),
     day: cn(defaultClassNames.day, "relative flex-1 min-h-0 min-w-0 border-b border-r border-border first:border-l"),
     today: "bg-transparent",
+  };
+
+  const goToToday = () => {
+    const today = new Date();
+    setMonth(today);
+    onSelect(dateToNoteDate(today));
   };
 
   const calendar = (
@@ -128,6 +136,14 @@ export function DatedNotesCalendar({ notes, selected, selectedEnd, onSelect, onO
       )}
       classNames={stretchClassNames}
       components={{
+        ...(!compact && {
+          NextMonthButton: (props) => (
+            <>
+              <Button type="button" variant="outline" onClick={goToToday}>Today</Button>
+              <NextMonthButton {...props} />
+            </>
+          ),
+        }),
         DayButton: ({ day, modifiers, ...props }) => {
           const date = dateToNoteDate(day.date);
           const count = dated.filter((note) => coversDate(note, date)).length;
@@ -254,15 +270,8 @@ export function DatedNotesCalendar({ notes, selected, selectedEnd, onSelect, onO
     />
   );
   if (compact) return calendar;
-  const goToToday = () => {
-    const today = new Date();
-    setMonth(today);
-    onSelect(dateToNoteDate(today));
-  };
   return (
     <div ref={rootRef} className="relative flex h-full w-full min-h-0">
-      {/* Sits beside the next-month arrow. */}
-      <Button variant="outline" onClick={goToToday} className="absolute top-0 right-11 z-10">Today</Button>
       {calendar}
     </div>
   );

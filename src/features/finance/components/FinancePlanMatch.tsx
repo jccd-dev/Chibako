@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ActivityPage, FinanceTransaction } from "@/features/finance/activity-types";
 import type { FinancePlan } from "@/features/finance/planning-types";
 import type { FinanceObligation } from "@/features/finance/obligation-types";
@@ -13,8 +13,11 @@ import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { LoadingSkeleton } from "@/components/LoadingStatus";
+import { useFinanceRevision } from "@/features/finance/finance-changed";
+import { financeDialogFooter } from "./FinanceActionDialog";
 
-export function FinancePlanMatch({ plan, planning, obligation, onSaved }: { plan: FinancePlan; planning: FinancePlanningController; obligation: FinanceObligation | null; onSaved: () => void }) {
+export function FinancePlanMatch({ plan, planning, obligation, error: saveError, onCancel, onSaved }: { plan: FinancePlan; planning: FinancePlanningController; obligation: FinanceObligation | null; error?: ReactNode; onCancel: () => void; onSaved: () => void }) {
+  const revision = useFinanceRevision();
   const linked = !!plan.obligation_id;
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -37,7 +40,7 @@ export function FinancePlanMatch({ plan, planning, obligation, onSaved }: { plan
     })
       .catch(e => { if (!abort.signal.aborted) setError({ key: requestKey, message: e instanceof Error ? e.message : "Could not load matching activity." }); });
     return () => abort.abort();
-  }, [plan.obligation_id, plan.type, linked, query, offset, reload, requestKey]);
+  }, [plan.obligation_id, plan.type, linked, query, offset, reload, requestKey, revision]);
   return <section className="flex flex-col gap-4" aria-label={linked ? "Match recorded principal payment" : "Match existing activity"}>
     <p className="text-sm text-muted-foreground">{linked ? `Review an already recorded principal payment of this obligation. Cash stays as recorded; matching only satisfies this occurrence and keeps principal progress unchanged.` : `Select a manually recorded ${plan.type}. Amount, account and date may differ from the plan. Already-linked activity, transfer fees and reverted mistakes are excluded.`}</p>
     <form onSubmit={event => { event.preventDefault(); setOffset(0); setQuery(search); setReload(value => value + 1); }} className="flex flex-col gap-3">
@@ -52,6 +55,7 @@ export function FinancePlanMatch({ plan, planning, obligation, onSaved }: { plan
     </RadioGroup></fieldset> : <p className="text-sm text-muted-foreground">{linked ? "No recorded principal payment of this obligation is left to link. Record it via Post actual payment or this obligation's payment flow." : `No eligible activity for this search. Record it in Activity first, or post from this plan.`}</p>}
     {visiblePage && visiblePage.total > 25 && <nav aria-label="Matching activity pages" className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={!offset || planning.busy} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous matches</Button><span className="text-sm">{offset + 1}-{Math.min(offset + 25, visiblePage.total)} of {visiblePage.total}</span><Button variant="outline" disabled={offset + 25 >= visiblePage.total || planning.busy} onClick={() => setOffset(offset + 25)}>Next matches</Button></nav>}
     {visibleSelected && <p className="text-sm">Confirm {money(visibleSelected.amount_cents)} on {visibleSelected.transaction_date} in {visibleSelected.account_name}. This satisfies the plan{linked ? "; no cash or principal progress changes again" : " without moving money again"}. Delete preserves satisfaction; Revert reopens the plan.</p>}
-    <Button loading={planning.busy} disabled={!visibleSelected || planning.busy || linked && !obligation} onClick={() => { if (visibleSelected) void planning.save(plan.id, "match", { version: plan.version, transaction_id: visibleSelected.id, transaction_version: visibleSelected.version, ...(linked ? { obligation_version: obligation?.version } : {}) }).then(result => { if (result) onSaved(); }); }}>{planning.busy ? "Matching…" : linked ? "Confirm match of recorded payment (no cash movement)" : "Confirm match (no cash movement)"}</Button>
+    {saveError}
+    <div className={financeDialogFooter}><Button type="button" variant="outline" disabled={planning.busy} onClick={onCancel}>Cancel</Button><Button loading={planning.busy} disabled={!visibleSelected || planning.busy || linked && !obligation} onClick={() => { if (visibleSelected) void planning.save(plan.id, "match", { version: plan.version, transaction_id: visibleSelected.id, transaction_version: visibleSelected.version, ...(linked ? { obligation_version: obligation?.version } : {}) }).then(result => { if (result) onSaved(); }); }}>{planning.busy ? "Matching…" : linked ? "Confirm match of recorded payment (no cash movement)" : "Confirm match (no cash movement)"}</Button></div>
   </section>;
 }

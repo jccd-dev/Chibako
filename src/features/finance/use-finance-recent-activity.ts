@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActivityPage } from "./activity-types";
 import { financeJson as json } from "./client-json";
+import { useOnFinanceChanged } from "./finance-changed";
 
 export function useFinanceRecentActivity(dateFrom: string, dateTo: string, limit = 7) {
   const [page, setPage] = useState<ActivityPage | null>(null);
@@ -17,12 +18,11 @@ export function useFinanceRecentActivity(dateFrom: string, dateTo: string, limit
       .then(result => { if (current === sequence.current) setPage(result); })
       .catch(error => { if (current === sequence.current) setError(error instanceof Error ? error.message : "Could not load activity."); });
   }, [dateFrom, dateTo, limit]);
+  useOnFinanceChanged(() => { void load(); });
   useEffect(() => {
     const requests = sequence;
     void load();
-    const reload = () => { void load(); };
-    window.addEventListener("finance-changed", reload);
-    return () => { requests.current++; window.removeEventListener("finance-changed", reload); };
+    return () => { requests.current++; };
   }, [load]);
   const refresh = useCallback(() => {
     setPage(null); setError("");

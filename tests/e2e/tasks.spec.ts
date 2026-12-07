@@ -103,3 +103,36 @@ test("Tasks table lists only tasks, resets filters and edits in the drawer", asy
   await expect(table).toContainText(`Undated ${suffix}`);
   await expect(table.getByText(`Plain ${suffix}`)).toHaveCount(0);
 });
+
+test("Closing an unsaved new task asks to save or discard it", async ({ page }) => {
+  await authenticate(page);
+  const title = `Unsaved ${Date.now()}`;
+  await page.goto("/app/tasks");
+  const table = page.getByTestId("tasks-table");
+  const drawer = page.getByRole("dialog");
+  const confirm = page.getByRole("alertdialog");
+
+  // An empty form closes without asking.
+  await page.getByRole("button", { name: "New task" }).click();
+  await drawer.getByRole("button", { name: "Cancel" }).click();
+  await expect(drawer).toBeHidden();
+
+  // Keep editing preserves the input; Save creates the task and closes.
+  await page.getByRole("button", { name: "New task" }).click();
+  await drawer.getByLabel("Task title").fill(title);
+  await page.keyboard.press("Escape");
+  await confirm.getByRole("button", { name: "Keep editing" }).click();
+  await expect(drawer.getByLabel("Task title")).toHaveValue(title);
+  await page.keyboard.press("Escape");
+  await confirm.getByRole("button", { name: "Save task" }).click();
+  await expect(drawer).toBeHidden();
+  await expect(table).toContainText(title);
+
+  // Discard closes without creating anything.
+  await page.getByRole("button", { name: "New task" }).click();
+  await drawer.getByLabel("Task title").fill(`${title} discarded`);
+  await drawer.getByRole("button", { name: "Cancel" }).click();
+  await confirm.getByRole("button", { name: "Discard" }).click();
+  await expect(drawer).toBeHidden();
+  await expect(table.getByText(`${title} discarded`)).toHaveCount(0);
+});

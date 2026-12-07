@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { IconArrowDownLeft, IconArrowUpRight } from "@tabler/icons-react";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,6 +11,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from "@/components/ui/empty";
 import { FinanceSection } from "./FinanceSection";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { FinanceActionDialog, financeDialogFooter } from "./FinanceActionDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { FinanceObligationCreate, createSheetText } from "./FinanceObligationCreate";
 import { FinanceObligationLog, FinanceObligationAddMore } from "./FinanceObligationLog";
@@ -18,7 +19,7 @@ import { FinanceObligationDetail, obligationStatus } from "./FinanceObligationDe
 import { MoneyInput } from "./MoneyInput";
 import { useFinanceObligations, type FinanceObligationsController } from "@/features/finance/use-finance-obligations";
 import type { FinanceActivityController } from "@/features/finance/use-finance-activity";
-import { financeDrawerFooter, financeSheet, flowTile, flowTone, formatPHP } from "@/features/finance/presentation";
+import { financeSheet, flowTile, flowTone, formatPHP } from "@/features/finance/presentation";
 import { cn } from "cn";
 import { LoadingSkeleton } from "@/components/LoadingStatus";
 
@@ -28,20 +29,27 @@ const kindGroups = [
   { kind: "receivable", label: "Owed to you", direction: "in", Icon: IconArrowDownLeft },
 ] as const;
 const eyebrow = (kind: "debt" | "receivable") => kind === "debt" ? "Debt" : "Money owed to you";
-function sheetHeading(o: FinanceObligationsController): { eyebrow: string | null; title: string; description: string } {
+type Heading = { eyebrow: string | null; title: string; description: string };
+// The drawer only ever describes the record; payment, add-more and write-off texts belong to their dialogs.
+function sheetHeading(o: FinanceObligationsController): Heading {
   const e = o.editing;
   if (o.panel === "create") return { ...createSheetText[o.kind] };
   if (!e) return { eyebrow: null, title: "Obligation", description: "" };
-  const debt = e.kind === "debt";
-  if (o.panel === "payment") return { eyebrow: eyebrow(e.kind), title: debt ? "Log payment" : "Log collection",
-    description: debt ? `Record a payment for ${e.name} from one of your accounts. Debt payments never count as spending.` : `Record collected money for ${e.name}. This applies the amount to your selected account right away.` };
-  if (o.panel === "movement") return { eyebrow: eyebrow(e.kind), title: debt ? "Add more borrowing" : "Add more lending",
-    description: "Confirm the money that actually moved. Cash and principal are recorded together, outside income and spending." };
-  if (o.panel === "closure") return { eyebrow: eyebrow(e.kind), title: "Write off remaining principal",
-    description: "Explicit closure for principal you will not collect or repay. A write-off is recorded here, never as a payment." };
   return { eyebrow: eyebrow(e.kind), title: e.name, description: "Log payments, add more, or review every money movement." };
 }
-
+type DialogPanel = "payment" | "movement" | "closure";
+function dialogHeading(o: FinanceObligationsController, panel: DialogPanel | null): Heading | null {
+  const e = o.editing;
+  if (!e) return null;
+  const debt = e.kind === "debt";
+  if (panel === "payment") return { eyebrow: eyebrow(e.kind), title: debt ? "Log payment" : "Log collection",
+    description: debt ? `Record a payment for ${e.name} from one of your accounts. Debt payments never count as spending.` : `Record collected money for ${e.name}. This applies the amount to your selected account right away.` };
+  if (panel === "movement") return { eyebrow: eyebrow(e.kind), title: debt ? "Add more borrowing" : "Add more lending",
+    description: "Confirm the money that actually moved. Cash and principal are recorded together, outside income and spending." };
+  if (panel === "closure") return { eyebrow: eyebrow(e.kind), title: "Write off remaining principal",
+    description: "Explicit closure for principal you will not collect or repay. A write-off is recorded here, never as a payment." };
+  return null;
+}
 
 export function FinanceObligations({
   activity,
@@ -53,6 +61,10 @@ export function FinanceObligations({
   onFocusHandled?: () => void;
 }) {
   const obligations = useFinanceObligations(activity), router = useRouter(), page = obligations.page;
+  // Keep the last action's content while its dialog animates out.
+  const openAction = obligations.panel === "payment" || obligations.panel === "movement" || obligations.panel === "closure" ? obligations.panel : null;
+  const [lastAction, setLastAction] = useState<DialogPanel | null>(openAction);
+  if (openAction && openAction !== lastAction) setLastAction(openAction);
   const openFocusedObligation = useEffectEvent(async (focusId: string, page: typeof obligations.page) => {
     if (!page) return;
     const obligation = page.obligations.find((row) => row.id === focusId);
@@ -140,10 +152,13 @@ export function FinanceObligations({
         <SheetTitle>{heading.title}</SheetTitle><SheetDescription>{heading.description}</SheetDescription>
       </SheetHeader>; })()}
       {obligations.panel === "create" ? <FinanceObligationCreate obligations={obligations} activity={activity} />
-        : obligations.panel === "payment" ? <FinanceObligationLog o={obligations} activity={activity} />
-          : obligations.panel === "movement" ? <FinanceObligationAddMore o={obligations} activity={activity} />
-            : obligations.panel === "closure" && obligations.editing ? <ClosurePanel o={obligations} />
-              : <FinanceObligationDetail o={obligations} onInspectActivity={inspectActivity} />}
+        : <FinanceObligationDetail o={obligations} onInspectActivity={inspectActivity} />}
+      {(() => { const heading = dialogHeading(obligations, lastAction); return <FinanceActionDialog open={openAction !== null} onOpenChange={open => { if (!open) obligations.setPanel("definition"); }} busy={obligations.busy}
+        eyebrow={heading?.eyebrow} title={heading?.title ?? ""} description={heading?.description}>
+        {lastAction === "payment" ? <FinanceObligationLog o={obligations} activity={activity} />
+          : lastAction === "movement" ? <FinanceObligationAddMore o={obligations} activity={activity} />
+            : <ClosurePanel o={obligations} />}
+      </FinanceActionDialog>; })()}
     </SheetContent></Sheet>
   </>;
 }
@@ -156,7 +171,7 @@ function ClosurePanel({ o }: { o: FinanceObligationsController }) {
     event.preventDefault();
     o.reviewClose();
   }
-  return <div className="flex flex-1 flex-col gap-6 p-4 pb-0 sm:p-6 sm:pb-0">
+  return <div className="flex flex-col">
     <form onSubmit={submit} noValidate className="flex flex-1 flex-col gap-6">
       <FieldGroup className="gap-6">
         <Field data-invalid={!!o.errors.amount}><FieldLabel htmlFor="closure-amount">Amount to write off (PHP)</FieldLabel><MoneyInput id="closure-amount" inputMode="decimal" className="tabular-nums" value={o.amount} disabled={disabled} onValueChange={value => o.setAmount(value)} {...invalid("amount")} /><FieldDescription>Must equal the current remaining principal, <span className="tabular-nums">{formatPHP(editing?.outstanding_cents ?? 0)}</span>. A write-off is not a payment.</FieldDescription><FieldError id="closure-error-amount">{o.errors.amount}</FieldError></Field>
@@ -165,7 +180,7 @@ function ClosurePanel({ o }: { o: FinanceObligationsController }) {
       <p className="text-sm text-muted-foreground">Closing affects no cash balance and no income or spending reports. Amounts already paid and already written off stay distinct from each other. Use Record payment for money that actually moves.</p>
       {o.saveError && <Alert><AlertDescription>{o.saveError} Your entries are kept. Retry safely, or close and reopen to refresh a stale version.</AlertDescription></Alert>}
       {o.errors.form && <Alert><AlertDescription>{o.errors.form}</AlertDescription></Alert>}
-      <div className={financeDrawerFooter}><Button type="button" variant="outline" disabled={disabled} onClick={() => o.setPanel("definition")}>Back to obligation</Button><Button loading={o.busy} type="submit" disabled={disabled}>{o.busy ? "Saving…" : "Review write-off"}</Button></div>
+      <div className={financeDialogFooter}><Button type="button" variant="outline" disabled={disabled} onClick={() => o.setPanel("definition")}>Cancel</Button><Button loading={o.busy} type="submit" disabled={disabled}>{o.busy ? "Saving…" : "Review write-off"}</Button></div>
     </form>
     <ConfirmDialog open={o.closureReview !== null} onOpenChange={open => { if (!open) o.setClosureReview(null); }}
       title="Write off this remaining principal?"

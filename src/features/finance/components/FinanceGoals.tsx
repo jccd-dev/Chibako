@@ -43,6 +43,7 @@ import {
   localCalendarDate,
 } from "@/features/finance/presentation";
 import { LoadingSkeleton } from "@/components/LoadingStatus";
+import { FinanceActionDialog, financeDialogFooter } from "./FinanceActionDialog";
 
 import { FinanceAccountChoice } from "./FinanceAccountChoice";
 const goalChoice = (row: { account_id: string; account_name: string; logo: string; balance_cents: number; archived?: boolean }) =>
@@ -290,6 +291,8 @@ function GoalPanel({ goals }: { goals: FinanceGoalsController }) {
     readOnly = !!goal?.archived,
     disabled = goals.busy || goals.inspecting;
   const funding = goal?.allocations ?? [];
+  const [moving, setMoving] = useState(false);
+  function startMovement(direction: "deposit" | "withdrawal") { goals.startMovement(direction); setMoving(true); }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void goals.save();
@@ -297,7 +300,7 @@ function GoalPanel({ goals }: { goals: FinanceGoalsController }) {
   return (
     <div className="flex flex-1 flex-col gap-6 p-4 pb-0 sm:p-6 sm:pb-0">
       {goals.inspecting && <LoadingSkeleton>Loading goal…</LoadingSkeleton>}
-      {goals.saveError && (
+      {goals.saveError && !moving && (
         <Alert>
           <AlertDescription>
             {goals.saveError} Retry safely, or close and reopen the goal to
@@ -387,7 +390,29 @@ function GoalPanel({ goals }: { goals: FinanceGoalsController }) {
         )}
       </form>
       {goal && !readOnly && (
-        <MovementPanel goals={goals} disabled={disabled} />
+        <section aria-label="Goal money" className="flex flex-col gap-4 border-t border-border pt-5">
+          <p className="text-sm text-muted-foreground">
+            {goal.linked_account_id
+              ? `This goal is held in the linked account ${goal.linked_account_name ?? "the linked account"}.`
+              : "This goal holds its own money."}{" "}
+            Use Add money or Withdraw to move cash in or out.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" disabled={disabled} onClick={() => startMovement("deposit")}>Add money</Button>
+            <Button variant="outline" disabled={disabled} onClick={() => startMovement("withdrawal")}>Withdraw</Button>
+          </div>
+        </section>
+      )}
+      {goal && !readOnly && (
+        <FinanceActionDialog
+          open={moving}
+          onOpenChange={setMoving}
+          busy={goals.busy}
+          title={goals.direction === "deposit" ? "Add money" : "Withdraw"}
+          description="Deposits and withdrawals move real cash in or out of the goal. Goal movements do not appear as expenses in history."
+        >
+          <MovementForm goals={goals} disabled={disabled} onCancel={() => setMoving(false)} onMoved={() => setMoving(false)} />
+        </FinanceActionDialog>
       )}
       {goal && (
         <section
@@ -431,7 +456,7 @@ function GoalPanel({ goals }: { goals: FinanceGoalsController }) {
   );
 }
 
-function MovementPanel({ goals, disabled }: { goals: FinanceGoalsController; disabled: boolean }) {
+function MovementForm({ goals, disabled, onCancel, onMoved }: { goals: FinanceGoalsController; disabled: boolean; onCancel: () => void; onMoved: () => void }) {
   const goal = goals.editing;
   if (!goal) return null;
   const deposit = goals.direction === "deposit";
@@ -455,14 +480,12 @@ function MovementPanel({ goals, disabled }: { goals: FinanceGoalsController; dis
       : linked
         ? `Money is sent from the linked account ${linkedName} into ${destinationName}. It will not appear as expenses in history.`
         : `Money held in this goal moves into ${destinationName}. It will not appear as expenses in history.`;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (await goals.moveMoney()) onMoved();
+  }
   return (
-    <section aria-label="Goal money" className="flex flex-col gap-4 border-t border-border pt-5">
-      <p className="text-sm text-muted-foreground">
-        {linked
-          ? `This goal is held in the linked account ${linkedName}.`
-          : "This goal holds its own money."}{" "}
-        Use the movement below to move cash in or out.
-      </p>
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       <Field>
         <FieldLabel htmlFor="goal-direction">Action</FieldLabel>
         <NativeSelect
@@ -509,19 +532,20 @@ function MovementPanel({ goals, disabled }: { goals: FinanceGoalsController; dis
           <FieldDescription>Available to withdraw: {formatPHP(goal.saved_cents)}.</FieldDescription>
         )}
       </Field>
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button loading={goals.busy}
-          disabled={disabled || !goals.accountId}
-          onClick={() => void goals.moveMoney()}
-        >
-          {goals.busy
-            ? "Moving…"
-            : deposit
-              ? "Add money"
-              : "Withdraw"}
+      {goals.saveError && (
+        <Alert>
+          <AlertDescription>
+            {goals.saveError} Your entries are kept. Retry safely, or close and reopen the goal to refresh its version.
+          </AlertDescription>
+        </Alert>
+      )}
+      <div className={financeDialogFooter}>
+        <Button type="button" variant="outline" disabled={goals.busy} onClick={onCancel}>Cancel</Button>
+        <Button loading={goals.busy} type="submit" disabled={disabled || !goals.accountId}>
+          {goals.busy ? "Moving…" : deposit ? "Add money" : "Withdraw"}
         </Button>
       </div>
-    </section>
+    </form>
   );
 }
 

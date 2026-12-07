@@ -6,6 +6,7 @@ import { createGoalSchema, updateGoalSchema, moveGoalMoneySchema } from "./goal-
 import { financeJson } from "./client-json";
 import { decimalPHPInput, formatPHP } from "./presentation";
 import { decimalCents } from "./money";
+import { notifyFinanceChanged, useOnFinanceChanged } from "./finance-changed";
 
 type ReservationAccount = FinanceReservationAccount & { archived: boolean };
 
@@ -23,9 +24,12 @@ export function useFinanceGoals() {
   const saving = useRef(false), sequence = useRef(0), inspection = useRef(0);
   const pending = useRef<{ fingerprint: string; requestId: string } | null>(null);
 
-  const refresh = useCallback(async () => {
+  // Reloads triggered by a finance change keep the current goals on screen; only a new query or `refresh` shows loading.
+  const queryKey = `${offset}:${archived}`;
+  const [previousQueryKey, setPreviousQueryKey] = useState(queryKey);
+  if (previousQueryKey !== queryKey) { setPreviousQueryKey(queryKey); setLoading(true); setLoadError(""); }
+  const load = useCallback(async () => {
     const run = ++sequence.current;
-    setLoading(true); setLoadError("");
     try {
       const goals = await fetch(`/api/finance/goals?limit=25&offset=${offset}&archived=${archived}`).then(financeJson<FinanceGoalList>);
       if (run !== sequence.current) return;
@@ -38,18 +42,28 @@ export function useFinanceGoals() {
         accountOffset += result.accounts.length;
         if (accountOffset >= result.total || result.accounts.length === 0) break;
       }
-      if (run === sequence.current) { setPage(goals); setAccounts(allAccounts); }
+      if (run === sequence.current) { setPage(goals); setAccounts(allAccounts); setLoadError(""); }
     } catch (error) {
       if (run === sequence.current) setLoadError(error instanceof Error ? error.message : "Could not load goals. Try again.");
     } finally { if (run === sequence.current) setLoading(false); }
   }, [archived, offset]);
 
+  const refresh = useCallback(() => { setLoading(true); setLoadError(""); return load(); }, [load]);
   useEffect(() => {
     const requests = sequence;
-    const changed = () => { void refresh(); };
-    changed(); window.addEventListener("finance-changed", changed);
-    return () => { requests.current++; window.removeEventListener("finance-changed", changed); };
-  }, [refresh]);
+    const initial = () => { void load(); };
+    initial();
+    return () => { requests.current++; };
+  }, [load]);
+  // Keep the open goal's balance and version current without touching what is being typed.
+  useOnFinanceChanged(() => {
+    void load();
+    if (!editing) return;
+    const run = inspection.current;
+    fetch(`/api/finance/goals/${editing.id}`).then(financeJson<{ goal: FinanceGoal }>)
+      .then(result => { if (run === inspection.current) setEditing(result.goal); })
+      .catch(error => { if (run === inspection.current) setSaveError(error instanceof Error ? error.message : "Could not refresh goal."); });
+  });
 
   const populate = useCallback((goal: FinanceGoal) => {
     setEditing(goal); setName(goal.name); setTarget(decimalPHPInput(goal.target_cents)); setDueDate(goal.due_date ?? "");
@@ -103,6 +117,8 @@ export function useFinanceGoals() {
     if (editing?.linked_account_id && accountId === editing.linked_account_id) setAccountId("");
   }
   function selectAccount(id: string) { setAccountId(id); }
+  // Each opening of the money dialog starts clean; the chosen account stays so repeat movements are quick.
+  function startMovement(next: "deposit" | "withdrawal") { selectDirection(next); setSaveError(""); setNotice(""); }
 
   async function mutate(path: string, method: string, input: object) {
     if (saving.current || inspecting) return null;
@@ -112,8 +128,7 @@ export function useFinanceGoals() {
     try {
       const result = await fetch(`/api/finance/goals${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, request_id: pending.current.requestId }) }).then(financeJson<{ goal: FinanceGoal }>);
       pending.current = null;
-      await refresh();
-      window.dispatchEvent(new Event("finance-changed"));
+      notifyFinanceChanged();
       return result.goal;
     } catch (error) { setSaveError(error instanceof Error ? error.message : "Could not save goal. Try again."); return null; }
     finally { saving.current = false; setBusy(false); }
@@ -130,20 +145,20 @@ export function useFinanceGoals() {
       setNotice(editing ? "Goal saved. Use Add money or Withdraw to move real cash." : "Goal created. Use Add money to move real cash into it.");
     }
   }
-  async function moveMoney() {
-    if (!editing) return;
+  async function moveMoney(): Promise<boolean> {
+    if (!editing) return false;
     if (editing.linked_account_id && accountId === editing.linked_account_id) {
-      setSaveError("Choose an account other than the linked account."); return;
+      setSaveError("Choose an account other than the linked account."); return false;
     }
     const input = { version: editing.version, direction, account_id: accountId, amount };
     const validation = moveGoalMoneySchema.safeParse({ ...input, request_id: "validate" });
-    if (!validation.success) { setSaveError(validation.error.issues[0]?.message ?? "Check the money movement."); return; }
+    if (!validation.success) { setSaveError(validation.error.issues[0]?.message ?? "Check the money movement."); return false; }
     let cents: number;
     try { cents = decimalCents(amount); }
-    catch (error) { setSaveError(error instanceof Error ? error.message : "Check the amount."); return; }
-    if (cents <= 0) { setSaveError("Use an amount above PHP 0.00"); return; }
+    catch (error) { setSaveError(error instanceof Error ? error.message : "Check the amount."); return false; }
+    if (cents <= 0) { setSaveError("Use an amount above PHP 0.00"); return false; }
     if (direction === "withdrawal" && cents > editing.saved_cents) {
-      setSaveError(`Amount exceeds the money in this goal. Available: ${formatPHP(editing.saved_cents)}.`); return;
+      setSaveError(`Amount exceeds the money in this goal. Available: ${formatPHP(editing.saved_cents)}.`); return false;
     }
     const goal = await mutate(`/${editing.id}/movements`, "POST", input);
     if (goal) {
@@ -159,6 +174,7 @@ export function useFinanceGoals() {
           : `Moved ${amountText} into ${destination}.`,
       );
     }
+    return !!goal;
   }
   async function archive() {
     if (!editing) return;
@@ -172,15 +188,14 @@ export function useFinanceGoals() {
     saving.current = true; setBusy(true); setSaveError(""); setNotice("");
     try {
       await fetch(`/api/finance/goals/${target.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, request_id: pending.current.requestId }) }).then(financeJson<{ deleted: true; id: string }>);
+      notifyFinanceChanged(); // before closing, so the open goal's own reload is dropped instead of hitting a 404
       closePanel();
-      await refresh();
-      window.dispatchEvent(new Event("finance-changed"));
     } catch (error) { setSaveError(error instanceof Error ? error.message : "Could not delete goal. Try again."); }
     finally { saving.current = false; setBusy(false); }
   }
   return { page, archived, changeArchived: (value: boolean) => { setArchived(value); setOffset(0); }, offset, setOffset, accounts, loading, loadError, busy, inspecting, panel, editing,
     name, setName, target, setTarget, dueDate, setDueDate,
     linkedAccount, selectLinkedAccount, direction, selectDirection,
-    accountId, selectAccount, amount, setAmount, saveError, notice, refresh, save, moveMoney, archive, remove, openCreate, openEdit, openForAccount, closePanel };
+    accountId, selectAccount, startMovement, amount, setAmount, saveError, notice, refresh, save, moveMoney, archive, remove, openCreate, openEdit, openForAccount, closePanel };
 }
 export type FinanceGoalsController = ReturnType<typeof useFinanceGoals>;

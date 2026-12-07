@@ -767,21 +767,23 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
 
   return <>
     {mobile ? (
-      <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
-        <SheetContent side="left" className="w-72 bg-sidebar p-0">
-          <SheetTitle className="sr-only">Files and folders</SheetTitle>
-          <div className="flex h-full flex-col pt-8">
-            {filePanel}
-          </div>
-        </SheetContent>
-      </Sheet>
+      !onFinance && (
+        <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
+          <SheetContent side="left" className="w-72 bg-sidebar p-0">
+            <SheetTitle className="sr-only">Files and folders</SheetTitle>
+            <div className="flex h-full flex-col pt-8">
+              {filePanel}
+            </div>
+          </SheetContent>
+        </Sheet>
+      )
     ) : (
       <aside
         id="file-sidebar"
         aria-label="Sidebar"
         style={resizable ? { width: `min(${sidebarWidth.width}px, 50vw, ${SIDEBAR_MAX_WIDTH}px)` } : undefined}
         className={cn(
-          "relative flex shrink-0 border-r border-border bg-sidebar",
+          "relative hidden shrink-0 border-r border-border bg-sidebar md:flex",
           !sidebarWidth.resizing && "transition-[width] duration-150 ease-out motion-reduce:transition-none",
           collapsed ? "w-11" : !resizable && "w-71"
         )}

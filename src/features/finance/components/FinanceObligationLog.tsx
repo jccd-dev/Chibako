@@ -16,15 +16,14 @@ import { obligationQuickAmounts } from "@/features/finance/obligation-quick-amou
 import { previewCents } from "@/features/finance/money";
 import { financeBalanceShortfall } from "@/features/finance/balance-gate";
 import { FinanceTransactionRow } from "./FinanceTransactionRow";
-import { decimalPHPInput, financeDrawerFooter, formatHistoryDate, formatPHP } from "@/features/finance/presentation";
+import { decimalPHPInput, formatHistoryDate, formatPHP } from "@/features/finance/presentation";
+import { financeDialogFooter } from "./FinanceActionDialog";
 import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 const logCopy = {
   debt: { amount: "Payment amount", date: "Payment date", account: "Pay from", submit: "Save payment", remaining: "Remaining debt" },
   receivable: { amount: "Collection amount", date: "Collection date", account: "Apply to account", submit: "Save collection", remaining: "Remaining collectible" },
 } as const;
-
-const panelClass = "flex flex-1 flex-col gap-6 p-4 pb-0 sm:p-6 sm:pb-0";
 
 export function FinanceObligationLog({ o, activity }: { o: FinanceObligationsController; activity: FinanceActivityController }) {
   const editing = o.editing;
@@ -44,7 +43,7 @@ export function FinanceObligationLog({ o, activity }: { o: FinanceObligationsCon
     event.preventDefault();
     await o.pay();
   }
-  return <div className={panelClass}>
+  return <div className="flex flex-col">
     <form onSubmit={submit} noValidate className="flex flex-1 flex-col gap-6">
       <FieldGroup className="gap-6">
         <Field data-invalid={!!o.errors.amount}><FieldLabel htmlFor="payment-amount">{text.amount} (PHP)</FieldLabel>
@@ -87,7 +86,7 @@ export function FinanceObligationLog({ o, activity }: { o: FinanceObligationsCon
       </FieldGroup>
       {o.saveError && <Alert><AlertDescription>{o.saveError} Your entries are kept. Retry safely, or close and reopen to refresh a stale version.</AlertDescription></Alert>}
       {o.errors.form && <Alert><AlertDescription>{o.errors.form}</AlertDescription></Alert>}
-      <div className={financeDrawerFooter}><Button type="button" variant="outline" disabled={disabled} onClick={() => o.setPanel("definition")}>Back</Button><Button loading={o.busy} type="submit" disabled={disabled || !!o.paymentShortfall}>{o.busy ? "Saving…" : o.pSource === "existing" ? "Review link" : text.submit}</Button></div>
+      <div className={financeDialogFooter}><Button type="button" variant="outline" disabled={disabled} onClick={() => o.setPanel("definition")}>Cancel</Button><Button loading={o.busy} type="submit" disabled={disabled || !!o.paymentShortfall}>{o.busy ? "Saving…" : o.pSource === "existing" ? "Review link" : text.submit}</Button></div>
     </form>
     <ConfirmDialog open={o.paymentReview !== null} onOpenChange={open => { if (!open) o.setPaymentReview(null); }}
       title="Link this existing activity?"
@@ -122,7 +121,7 @@ export function FinanceObligationAddMore({ o, activity }: { o: FinanceObligation
     event.preventDefault();
     await o.save();
   }
-  return <div className={panelClass}>
+  return <div className="flex flex-col">
     <form onSubmit={submit} noValidate className="flex flex-1 flex-col gap-6">
       <FieldGroup className="gap-6">
         <Field data-invalid={!!o.errors.amount}><FieldLabel htmlFor="more-amount">{debt ? "Amount borrowed" : "Amount lent"} (PHP)</FieldLabel><MoneyInput id="more-amount" inputMode="decimal" className="tabular-nums" placeholder="0.00" value={o.amount} disabled={disabled} onValueChange={o.setAmount} {...invalid("amount")} /><FieldError id="more-error-amount">{o.errors.amount}</FieldError></Field>
@@ -137,7 +136,7 @@ export function FinanceObligationAddMore({ o, activity }: { o: FinanceObligation
       </FieldGroup>
       {o.saveError && <Alert><AlertDescription>{o.saveError} Your entries are kept. Retry safely, or close and reopen to refresh a stale version.</AlertDescription></Alert>}
       {o.errors.form && <Alert><AlertDescription>{o.errors.form}</AlertDescription></Alert>}
-      <div className={financeDrawerFooter}><Button type="button" variant="outline" disabled={disabled} onClick={() => o.setPanel("definition")}>Back</Button><Button loading={o.busy} type="submit" disabled={disabled || !!shortfall}>{o.busy ? "Saving…" : debt ? "Save borrowing" : "Save lending"}</Button></div>
+      <div className={financeDialogFooter}><Button type="button" variant="outline" disabled={disabled} onClick={() => o.setPanel("definition")}>Cancel</Button><Button loading={o.busy} type="submit" disabled={disabled || !!shortfall}>{o.busy ? "Saving…" : debt ? "Save borrowing" : "Save lending"}</Button></div>
     </form>
   </div>;
 }

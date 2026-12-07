@@ -59,8 +59,8 @@ test("a filtered empty state lets people find other plans without showing a dupl
 });
 
 function CreationForm() {
-  const activity = useFinanceActivity(async () => undefined);
-  const planning = useFinancePlanning("", async () => undefined);
+  const activity = useFinanceActivity();
+  const planning = useFinancePlanning();
   const recurrence = useFinanceRecurrence(planning);
   return createElement(FinancePlanningForm, {
     activity, planning, recurrence, schedule: null, occurrence: null, initialRecurring: true,
@@ -87,8 +87,8 @@ const schedule: FinanceSchedule = {
 };
 
 function ScheduleForm({ plan }: { plan: FinanceSchedule }) {
-  const activity = useFinanceActivity(async () => undefined);
-  const planning = useFinancePlanning("", async () => undefined);
+  const activity = useFinanceActivity();
+  const planning = useFinancePlanning();
   const recurrence = useFinanceRecurrence(planning);
   return createElement(FinancePlanningForm, {
     activity, planning, recurrence, schedule: plan, occurrence: null, editSchedule: true, initialRecurring: true,
@@ -113,7 +113,7 @@ test("an income plan suggests an income plan name", () => {
 });
 
 function UncategorizedCategoryPicker() {
-  const activity = useFinanceActivity(async () => undefined);
+  const activity = useFinanceActivity();
   return createElement(FinancePlanCategories, { activity, type: "expense", value: "", onChange: () => undefined, disabled: false, id: "test-category" });
 }
 
@@ -131,21 +131,22 @@ const payment: FinancePlan = {
   status: "pending", transaction_id: null, version: 1, recorded_amount_cents: null, recorded_date: null, recorded_account_id: null, recorded_account_name: null,
 };
 
-function PaymentEntry({ plan }: { plan: FinancePlan }) {
-  const activity = useFinanceActivity(async () => undefined);
-  const planning = useFinancePlanning("", async () => undefined);
-  const entry = useFinancePlanEntry(plan, activity, planning, null, () => undefined);
+function PaymentEntry({ plan, startWithPost = false }: { plan: FinancePlan; startWithPost?: boolean }) {
+  const activity = useFinanceActivity();
+  const planning = useFinancePlanning();
+  const entry = useFinancePlanEntry(plan, activity, planning, null, () => undefined, { startWithPost });
   return createElement("span", null, entry.mode);
 }
 
-test("upcoming manual and automatic payments expose logging and open confirmation directly", () => {
+test("upcoming manual and automatic payments expose logging, and Confirm opens the confirmation dialog directly", () => {
   for (const handling of ["manual", "automatic"] as const) {
     const plan = { ...payment, handling };
     const html = renderToStaticMarkup(createElement(FinanceSchedulePaymentRow, { plan, today: "2026-10-15", busy: false, onReview: () => undefined }));
     assert.match(html, /Upcoming/);
     assert.match(html, /aria-label="Confirm payment due January 15, 2027"/);
     assert.match(html, />Confirm</);
-    assert.equal(renderToStaticMarkup(createElement(PaymentEntry, { plan })), "<span>post</span>");
+    assert.equal(renderToStaticMarkup(createElement(PaymentEntry, { plan })), "<span>review</span>");
+    assert.equal(renderToStaticMarkup(createElement(PaymentEntry, { plan, startWithPost: true })), "<span>post</span>");
   }
   const html = renderToStaticMarkup(createElement(FinanceSchedulePaymentRow, { plan: { ...payment, type: "income" }, today: "2026-10-15", busy: false, onReview: () => undefined }));
   assert.match(html, />Confirm income</);
@@ -162,8 +163,8 @@ test("recorded and skipped payments have no logging action", () => {
 
 
 function InlinePayment({ plan, inline = true }: { plan: FinancePlan | null; inline?: boolean }) {
-  const activity = useFinanceActivity(async () => undefined);
-  const planning = useFinancePlanning("", async () => undefined);
+  const activity = useFinanceActivity();
+  const planning = useFinancePlanning();
   return createElement(PlanPanel, {
     plan, activity, planning, inline,
     reminders: { obligations: [], loading: false, error: "", reload: () => undefined, hasMore: false, loadMore: () => undefined },
@@ -177,16 +178,17 @@ test("the one-time plan editor labels its name field consistently", () => {
   assert.doesNotMatch(html, /Note \(optional\)/);
 });
 
-test("inline logging renders the existing confirmation form without a second drawer or extra plan actions", () => {
+test("a payment shows its summary and actions, and keeps logging and matching out of the drawer", () => {
   for (const handling of ["manual", "automatic"] as const) {
-    const html = renderToStaticMarkup(createElement(InlinePayment, { plan: { ...payment, handling } }));
-    assert.match(html, /Amount \(PHP\)/);
-    assert.match(html, /Date paid/);
-    assert.match(html, /Confirm payment/);
-    assert.match(html, />Cancel</);
-    assert.doesNotMatch(html, /role="dialog"|Close plan|More options|Edit (?:this )?occurrence|aria-label="Plan summary"|Match existing activity<\/button>/);
-    const standalone = renderToStaticMarkup(createElement(InlinePayment, { plan: { ...payment, handling }, inline: false }));
-    assert.match(standalone, />Match activity</);
+    const html = renderToStaticMarkup(createElement(InlinePayment, { plan: { ...payment, handling }, inline: false }));
+    assert.match(html, /aria-label="Plan summary"/);
+    assert.match(html, />Log payment</);
+    assert.match(html, />Match activity</);
+    assert.match(html, />Skip occurrence</);
+    assert.match(html, />Edit occurrence</);
+    assert.doesNotMatch(html, /Date paid|Confirm payment|id="plan-amount"|Choose one transaction|role="dialog"/);
+    // In a schedule drawer the payment opens as its own modal (a portal), so nothing renders inside the drawer itself.
+    assert.equal(renderToStaticMarkup(createElement(InlinePayment, { plan: { ...payment, handling } })), "");
   }
 });
 

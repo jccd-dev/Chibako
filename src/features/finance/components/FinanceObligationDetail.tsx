@@ -48,8 +48,8 @@ export function FinanceObligationDetail({ o, onInspectActivity }: { o: FinanceOb
         {editing.notes && <div><dt className="text-muted-foreground">Notes</dt><dd className="whitespace-pre-wrap break-words">{editing.notes}</dd></div>}
       </dl>
       {editing.status !== "open" && <p className="text-sm text-muted-foreground">This obligation is closed: {obligationStatus(editing.status)}. Paid and written-off amounts stay distinct; no further payments or write-offs are taken.</p>}
-      {o.notice && <p role="status" className="text-sm">{o.notice}</p>}
-      {o.saveError && <Alert><AlertDescription>{o.saveError}</AlertDescription></Alert>}
+      {o.panel === "definition" && o.notice && <p role="status" className="text-sm">{o.notice}</p>}
+      {o.panel === "definition" && o.saveError && <Alert><AlertDescription>{o.saveError}</AlertDescription></Alert>}
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={disabled || !openActions} onClick={o.startPayment}>{debt ? "Log payment" : "Log collection"}</Button>
         <Button variant="outline" disabled={disabled || editing.archived} onClick={o.startMovement}>Add more</Button>

@@ -30,6 +30,8 @@ function DialogOverlay({
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
+      // Base UI skips the backdrop of a dialog opened from another dialog or sheet; dim it anyway so only the top layer reads as usable.
+      forceRender
       className={cn(
         "fixed inset-0 isolate z-50 bg-[oklch(0.11_0.004_145)/80] duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className

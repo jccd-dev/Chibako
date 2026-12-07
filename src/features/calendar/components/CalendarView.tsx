@@ -58,6 +58,16 @@ export function CalendarView({
   );
   const folders = useMemo(() => folderChoices([...vaultFolders, ...allNotes.map((note) => note.folder), folder]), [vaultFolders, allNotes, folder]);
   const [chosenDate, setSelected] = useState<string | null>(() => isNoteDate(requestedDate) ? requestedDate : null);
+  // Synced in place, not by remounting on a page key, so the viewed month survives a filter change.
+  const requested = JSON.stringify([requestedFolder, requestedTasksOnly, requestedChoices]);
+  const [previousRequested, setPreviousRequested] = useState(requested);
+  if (previousRequested !== requested) {
+    setPreviousRequested(requested);
+    setFolder(requestedFolder);
+    setTasksOnly(requestedTasksOnly);
+    setChoices(requestedChoices);
+    setSelected(isNoteDate(requestedDate) ? requestedDate : null);
+  }
   const [drawer, setDrawer] = useState({ open: false, noteId: null as string | null, key: 0 });
   const openTask = (noteId: string | null) => setDrawer((d) => ({ open: true, noteId, key: d.key + 1 }));
   const hydrated = useHydrated();

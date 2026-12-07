@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -15,31 +14,26 @@ import { formatHistoryDate, formatPHP } from "../presentation";
 import { useFinanceCreditPayment } from "../use-finance-credit-payment";
 import { DateInput } from "@/components/ui/date-inputs";
 import { MoneyInput } from "./MoneyInput";
+import { FinanceActionDialog, financeDialogFooter } from "./FinanceActionDialog";
 
 type Props = {
   card: FinanceAccount; cycle: FinanceCreditCycle; olderUnpaidCents: number; includedThroughDate: string | null;
-  cash: FinanceAccount[]; rewards: FinanceTransaction[]; onSaved: () => void;
+  cash: FinanceAccount[]; rewards: FinanceTransaction[];
 };
 
-export function FinanceCreditPayment({ onSaved, ...props }: Props) {
+export function FinanceCreditPayment(props: Props) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const { card, cycle } = props;
-  return <Dialog open={open} onOpenChange={next => { if (next || !busy) setOpen(next); }}>
-    <DialogTrigger render={<Button type="button" variant="outline" />}>Record payment</DialogTrigger>
-    <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg motion-reduce:animate-none" showCloseButton={false}>
-      <DialogHeader className="shrink-0 border-b border-border p-4">
-        <DialogTitle>Record credit card payment</DialogTitle>
-        <DialogDescription>{card.name} · statement {formatHistoryDate(cycle.statement_date)}</DialogDescription>
-      </DialogHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
-        <PaymentForm {...props} onBusy={setBusy} onCancel={() => setOpen(false)} onSaved={() => { setOpen(false); onSaved(); }} />
-      </div>
-    </DialogContent>
-  </Dialog>;
+  return <>
+    <Button type="button" variant="outline" onClick={() => setOpen(true)}>Record payment</Button>
+    <FinanceActionDialog open={open} onOpenChange={setOpen} busy={busy} title="Record credit card payment" description={`${card.name} · statement ${formatHistoryDate(cycle.statement_date)}`}>
+      <PaymentForm {...props} onBusy={setBusy} onCancel={() => setOpen(false)} onSaved={() => setOpen(false)} />
+    </FinanceActionDialog>
+  </>;
 }
 
-function PaymentForm({ card, cycle, olderUnpaidCents, includedThroughDate, cash, rewards, onSaved, onBusy, onCancel }: Props & { onBusy: (busy: boolean) => void; onCancel: () => void }) {
+function PaymentForm({ card, cycle, olderUnpaidCents, includedThroughDate, cash, rewards, onSaved, onBusy, onCancel }: Props & { onBusy: (busy: boolean) => void; onCancel: () => void; onSaved: () => void }) {
   // Mounted only while the dialog is open, so every opening starts from fresh defaults.
   const form = useFinanceCreditPayment(card, cycle, olderUnpaidCents, includedThroughDate, cash, rewards, onSaved);
   useEffect(() => { onBusy(form.busy); return () => onBusy(false); }, [form.busy, onBusy]);
@@ -95,7 +89,7 @@ function PaymentForm({ card, cycle, olderUnpaidCents, includedThroughDate, cash,
     {preview.olderLeft > 0 && <p className="text-sm text-muted-foreground">{formatPHP(preview.olderLeft)} of older statements stays unpaid, so none of this payment reaches this statement.</p>}
     {preview.over > 0 && <p className="text-sm text-muted-foreground">{formatPHP(preview.over)} exceeds this statement and goes to later balances.</p>}
     {form.error && <Alert><AlertDescription>{form.error} Your entries are kept.</AlertDescription></Alert>}
-    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+    <div className={financeDialogFooter}>
       <Button type="button" variant="outline" onClick={onCancel} disabled={form.busy}>Cancel</Button>
       <Button loading={form.busy} type="submit" disabled={form.busy}>{form.busy ? "Recording…" : "Record payment"}</Button>
     </div>

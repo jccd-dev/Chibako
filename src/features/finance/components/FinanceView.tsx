@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { IconChevronDown } from "@tabler/icons-react";
 import { useFinanceAccounts } from "@/features/finance/use-finance-accounts";
@@ -29,26 +29,10 @@ import { FINANCE_PAGE_CLASS, FinanceHeader, FinanceOverviewSkeleton } from "./Fi
 export function FinanceView({ initialTab }: { initialTab?: string }) {
   const router = useRouter();
   const finance = useFinanceAccounts();
-  const activity = useFinanceActivity(finance.refresh);
-  const reports = useFinanceReports(activity.notice);
-  const budget = useFinanceBudget(reports.refresh);
-  const refreshFinance = finance.refresh;
-  const refreshHistory = activity.refreshHistory;
-  const refreshTotals = activity.refreshTotals;
-  const refreshOptions = activity.refreshOptions;
-  const refreshReports = reports.refresh;
-  const refreshAfterPlan = useCallback(async () => {
-    await Promise.all([
-      refreshFinance(),
-      refreshHistory(),
-      refreshTotals(),
-      refreshReports(),
-    ]);
-  }, [refreshFinance, refreshHistory, refreshTotals, refreshReports]);
-  const planning = useFinancePlanning(activity.notice, refreshAfterPlan);
-  useEffect(() => {
-    window.dispatchEvent(new Event("finance-changed"));
-  }, [activity.notice, finance.notice, planning.notice]);
+  const activity = useFinanceActivity();
+  const reports = useFinanceReports();
+  const budget = useFinanceBudget();
+  const planning = useFinancePlanning();
   const [transactionOpen, setTransactionOpen] = useState(false);
   const [transactionId, setTransactionId] = useState<string | null>(null);
   useEffect(() => {
@@ -56,9 +40,6 @@ export function FinanceView({ initialTab }: { initialTab?: string }) {
     window.addEventListener(ADD_TRANSACTION_EVENT, openEntry);
     return () => window.removeEventListener(ADD_TRANSACTION_EVENT, openEntry);
   }, []);
-  useEffect(() => {
-    if (finance.notice) void refreshOptions();
-  }, [finance.notice, refreshOptions]);
   const [tab, setTab] = useState<FinanceTab>(
     isFinanceTab(initialTab) ? initialTab : "overview",
   );
