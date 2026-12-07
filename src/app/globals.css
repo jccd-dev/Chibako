@@ -158,6 +158,12 @@ html[data-note-font="existing"] {
   --sidebar-ring: var(--ring);
 }
 
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
 html, body {
   height: 100%;
 }
@@ -447,6 +453,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
   [data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="native-select"], [data-slot="input-group-control"], [data-slot="combobox-chip-input"], .editor { font-size: 16px; }
 }
 button, a, input, select, textarea, label, [role="button"] { touch-action: manipulation; }
+button, [role="button"] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 @media (hover: hover) and (pointer: fine) {
   .sidebar-row-action { opacity: 0; }
   .group\/sidebar-row:hover .sidebar-row-action,

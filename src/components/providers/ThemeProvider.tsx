@@ -6,9 +6,10 @@ import { useEffect, type ReactNode } from "react";
 function ThemeColor() {
   const { resolvedTheme } = useNextTheme();
   useEffect(() => {
-    document.querySelector('meta[name="theme-color"]')?.setAttribute(
-      "content", resolvedTheme === "light" ? "#eff1ed" : "#19191a"
-    );
+    const color = resolvedTheme === "light" ? "#f1f2ee" : "#19191a";
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+      meta.setAttribute("content", color);
+    });
   }, [resolvedTheme]);
   return null;
 }

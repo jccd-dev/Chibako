@@ -1,8 +1,7 @@
 import { LoadingSkeleton } from "@/components/LoadingStatus";
 import { Skeleton } from "@/components/ui/skeleton";
 
-// pb-28 keeps the last rows clear of the floating mobile bar.
-export const FINANCE_PAGE_CLASS = "mx-auto max-w-[1600px] px-4 pt-4 pb-28 sm:px-6 md:pb-4";
+export const FINANCE_PAGE_CLASS = "mx-auto max-w-[1600px] px-4 py-4 sm:px-6";
 
 export function FinanceHeader() {
   return (

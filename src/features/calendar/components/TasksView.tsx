@@ -16,6 +16,7 @@ import { FolderPicker } from "@/components/FolderPicker";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { IconPlus } from "@/components/icons";
+import { NEW_TASK_EVENT } from "@/components/layout/MobileNav";
 
 const prop = (note: NoteSummary, key: string) => {
   const value = note.properties[key];
@@ -79,11 +80,14 @@ export function TasksView({ initialNotes, vaultFolders, statusOptions, priorityO
 
   useEffect(() => {
     const onChange = () => void refresh();
+    const onNewTask = () => setDrawer((d) => ({ open: true, noteId: null, key: d.key + 1 }));
     window.addEventListener("chibako:notes-changed", onChange);
     window.addEventListener("focus", onChange);
+    window.addEventListener(NEW_TASK_EVENT, onNewTask);
     return () => {
       window.removeEventListener("chibako:notes-changed", onChange);
       window.removeEventListener("focus", onChange);
+      window.removeEventListener(NEW_TASK_EVENT, onNewTask);
     };
   }, [refresh]);
 

@@ -170,18 +170,22 @@ for (const device of ["desktop", "mobile"]) test(device + " finance account work
   page.on("pageerror", error => errors.push(error.message));
   await authenticate(page);
   if (device === "mobile") {
-    await page.getByRole("button", { name: "More workspace actions" }).click();
-    await page.getByRole("menuitem", { name: "Finance", exact: true }).click();
+    await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Finance", exact: true }).click();
   } else await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Finance", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Finance", exact: true })).toBeVisible();
-  // Phones get a floating bottom bar; desktop keeps Add transaction in the sidebar.
-  const bar = page.getByRole("navigation", { name: "Finance shortcuts" });
+  // Phones get an adaptive floating bottom bar; desktop keeps Add transaction in the sidebar.
+  const bar = page.getByRole("navigation", { name: "Mobile navigation" });
   if (device === "mobile") {
     await bar.getByRole("link", { name: "History", exact: true }).click();
     await expect(bar.getByRole("link", { name: "History", exact: true })).toHaveAttribute("aria-current", "page");
     // The Next dev indicator covers the bottom-left corner in dev builds, so activate by keyboard.
     await bar.getByRole("link", { name: "Overview", exact: true }).press("Enter");
     await expect(page).toHaveURL(/tab=overview/);
+    // All-navs launcher opens and right-side CTA morphs to Close navigation.
+    await bar.getByRole("button", { name: "All navigation", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "All navigation", exact: true })).toBeVisible();
+    await bar.getByRole("button", { name: "Close navigation", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "All navigation", exact: true })).toHaveCount(0);
   } else await expect(bar).toBeHidden();
   const before = await (await page.request.get("/api/finance/summary")).json();
   // The vault is shared across runs, so suffix names to keep "View <name>" unique.
@@ -260,8 +264,7 @@ for (const device of ["desktop", "mobile"]) test(device + " planned activity pos
   await page.setViewportSize(device === "mobile" ? { width: 390, height: 844 } : { width: 1440, height: 900 });
   await authenticate(page);
   if (device === "mobile") {
-    await page.getByRole("button", { name: "More workspace actions" }).click();
-    await page.getByRole("menuitem", { name: "Finance", exact: true }).click();
+    await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Finance", exact: true }).click();
   } else await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Finance", exact: true }).click();
   await openFinanceTab(page, "accounts");
   const run = randomUUID().slice(0, 8);

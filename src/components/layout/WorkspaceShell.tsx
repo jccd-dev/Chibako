@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useHydrated } from "@/lib/use-hydrated";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { TopBar } from "@/components/layout/TopBar";
+import { MobileNav } from "@/components/layout/MobileNav";
 import { UpdateNotice } from "@/features/updates/components/UpdateNotice";
 import { UpdatesProvider } from "@/features/updates/use-updates";
 
@@ -48,7 +49,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     <div className="flex min-w-0 flex-1 flex-col">
       <TopBar sidebarOpen={mobile ? mobileOpen : !panelCollapsed} onToggleSidebar={mobile || !onHome ? toggleSidebar : undefined} />
       <UpdateNotice />
-      <main className="relative min-h-0 flex-1 overflow-y-auto">{children}</main>
+      <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-0">{children}</main>
+      <MobileNav onOpenFiles={() => setMobileOpen(true)} />
     </div>
   </UpdatesProvider>;
 }

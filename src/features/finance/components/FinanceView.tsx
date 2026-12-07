@@ -24,7 +24,6 @@ import { FinanceOverviewDashboard } from "./FinanceOverviewDashboard";
 import type { FinanceAccount } from "@/features/finance/types";
 import { Button } from "@/components/ui/button";
 import { ADD_TRANSACTION_EVENT, isFinanceTab, type FinanceTab } from "@/features/finance/finance-tabs";
-import { FinanceMobileNav } from "./FinanceMobileNav";
 import { FINANCE_PAGE_CLASS, FinanceHeader, FinanceOverviewSkeleton } from "./FinanceShell";
 
 export function FinanceView({ initialTab }: { initialTab?: string }) {
@@ -215,7 +214,6 @@ export function FinanceView({ initialTab }: { initialTab?: string }) {
         )}
       </div>
 
-      <FinanceMobileNav tab={tab} onAdd={() => setTransactionOpen(true)} />
       <FinanceTransactionDetails
         key={transactionId ?? "closed"}
         activity={activity}
