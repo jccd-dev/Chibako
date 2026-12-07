@@ -8,6 +8,7 @@ import type { FinanceActivityController } from "@/features/finance/use-finance-a
 import type { FinancePlanningController } from "@/features/finance/use-finance-planning";
 import { useFinanceRecurrence, type FinanceRecurrenceController } from "@/features/finance/use-finance-recurrence";
 import { financeJson } from "@/features/finance/client-json";
+import { useFinanceRevision } from "@/features/finance/finance-changed";
 import { financeSheet, formatPHP as money, localCalendarDate } from "@/features/finance/presentation";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -26,7 +27,7 @@ import {
 import { FinancePlanningForm } from "./FinancePlanningForm";
 import { FinanceSchedulePayments } from "./FinanceSchedulePayments";
 import type { ReminderOptions } from "./FinancePlans";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 function humanDate(iso: string) {
   return format(new Date(`${iso}T12:00:00`), "MMMM d, yyyy");
@@ -38,8 +39,9 @@ function cadence(schedule: FinanceSchedule) {
   return `Every ${count} ${unit}s`;
 }
 
-export function FinanceRecurrence({ activity, planning, selection, onCloseSelection, occurrence, onCloseOccurrence, renderPayment, reminders }: { activity: FinanceActivityController; planning: FinancePlanningController; selection: string | null; onCloseSelection: () => void; occurrence: FinancePlan | null; onCloseOccurrence: () => void; renderPayment: (plan: FinancePlan, onDone: () => void, onRefresh: () => void) => ReactNode; reminders: ReminderOptions }) {
+export function FinanceRecurrence({ activity, planning, selection, onCloseSelection, occurrence, onCloseOccurrence, renderPayment, reminders }: { activity: FinanceActivityController; planning: FinancePlanningController; selection: string | null; onCloseSelection: () => void; occurrence: FinancePlan | null; onCloseOccurrence: () => void; renderPayment: (plan: FinancePlan, onDone: () => void, onRefresh: () => void, confirm: boolean) => ReactNode; reminders: ReminderOptions }) {
   const recurrence = useFinanceRecurrence(planning);
+  const revision = useFinanceRevision();
   const [previousSelection, setPreviousSelection] = useState<string | null>(null);
   const [formBusy, setFormBusy] = useState(false);
   const [panel, setPanel] = useState<string | null>(occurrence?.schedule_id ?? null);
@@ -66,22 +68,22 @@ export function FinanceRecurrence({ activity, planning, selection, onCloseSelect
     const abort = new AbortController();
     void fetch(`/api/finance/schedules/${panel}?include_details=true`, { signal: abort.signal }).then(financeJson<{ schedule: FinanceSchedule }>).then(result => { if (!abort.signal.aborted) setDetail({ key: detailKey, value: result.schedule }); }).catch(e => { if (!abort.signal.aborted) setError({ key: detailKey, message: e instanceof Error ? e.message : "Could not inspect schedule." }); });
     return () => abort.abort();
-  }, [panel, reload, detailKey]);
+  }, [panel, reload, detailKey, revision]);
   function close() { setPanel(null); onCloseSelection(); onCloseOccurrence(); }
   return <>
     {recurrence.notice && <p role="status" className="mt-4 text-sm">{recurrence.notice}</p>}
     {recurrence.saveError && !panel && <Alert className="mt-4"><AlertDescription>{recurrence.saveError}</AlertDescription></Alert>}
     <Sheet open={panel !== null} onOpenChange={value => { if (!value && !recurrence.busy && !planning.busy && !formBusy && !activity.busy) close(); }}><SheetContent className={`${financeSheet} overscroll-contain`}>
       <SheetHeader className="border-b border-border p-4 pr-10"><SheetTitle>{panel === "create" ? "Add income or expense plan" : occurrence ? "Edit this and future occurrences" : detail?.type === "income" ? "Recurring income plan" : "Recurring expense plan"}</SheetTitle><SheetDescription>{panel === "create" || occurrence ? "Choose when and how this plan repeats." : "Summary, payments, and schedule actions."}</SheetDescription></SheetHeader>
-      {error ? <div className="flex flex-col gap-4 p-4"><Alert><AlertDescription>{error}</AlertDescription></Alert><Button variant="outline" onClick={() => setReload(value => value + 1)}>Retry schedule inspection</Button><Button variant="outline" onClick={close}>Close schedule</Button></div> : panel === "create" || detail ? <SchedulePanel key={`${panel}:${detail?.version ?? "new"}:${reload}`} schedule={detail} occurrence={occurrence} activity={activity} recurrence={recurrence} planning={planning} reminders={reminders} onClose={close} renderPayment={renderPayment} onBusyChange={setFormBusy} onRefresh={() => { recurrence.resetSave(); setReload(value => value + 1); }} /> : <div className="flex flex-col gap-4 p-4"><LoadingStatus>Loading schedule…</LoadingStatus><Button variant="outline" onClick={close}>Close schedule</Button></div>}
+      {error ? <div className="flex flex-col gap-4 p-4"><Alert><AlertDescription>{error}</AlertDescription></Alert><Button variant="outline" onClick={() => setReload(value => value + 1)}>Retry schedule inspection</Button><Button variant="outline" onClick={close}>Close schedule</Button></div> : panel === "create" || detail ? <SchedulePanel key={`${panel}:${detail?.version ?? "new"}:${reload}`} schedule={detail} occurrence={occurrence} activity={activity} recurrence={recurrence} planning={planning} reminders={reminders} onClose={close} renderPayment={renderPayment} onBusyChange={setFormBusy} onRefresh={() => { recurrence.resetSave(); setReload(value => value + 1); }} /> : <div className="flex flex-col gap-4 p-4"><LoadingSkeleton>Loading schedule…</LoadingSkeleton><Button variant="outline" onClick={close}>Close schedule</Button></div>}
     </SheetContent></Sheet>
   </>;
 }
 
-function SchedulePanel({ schedule, occurrence, activity, recurrence, planning, reminders, onClose, onRefresh, onBusyChange, renderPayment }: { schedule: FinanceSchedule | null; occurrence: FinancePlan | null; activity: FinanceActivityController; recurrence: FinanceRecurrenceController; planning: FinancePlanningController; reminders: ReminderOptions; onClose: () => void; onRefresh: () => void; onBusyChange: (busy: boolean) => void; renderPayment: (plan: FinancePlan, onDone: () => void, onRefresh: () => void) => ReactNode }) {
+function SchedulePanel({ schedule, occurrence, activity, recurrence, planning, reminders, onClose, onRefresh, onBusyChange, renderPayment }: { schedule: FinanceSchedule | null; occurrence: FinancePlan | null; activity: FinanceActivityController; recurrence: FinanceRecurrenceController; planning: FinancePlanningController; reminders: ReminderOptions; onClose: () => void; onRefresh: () => void; onBusyChange: (busy: boolean) => void; renderPayment: (plan: FinancePlan, onDone: () => void, onRefresh: () => void, confirm: boolean) => ReactNode }) {
   const [editing, setEditing] = useState(false);
   if (!schedule || occurrence) return <FinancePlanningForm schedule={schedule} occurrence={occurrence} activity={activity} recurrence={recurrence} planning={planning} reminders={reminders} initialRecurring={true} onClose={onClose} onRefresh={onRefresh} onBusyChange={onBusyChange} />;
-  if (editing) return <FinancePlanningForm schedule={schedule} occurrence={null} editSchedule={true} activity={activity} recurrence={recurrence} planning={planning} reminders={reminders} initialRecurring={true} onClose={() => { onRefresh(); setEditing(false); }} onRefresh={onRefresh} onBusyChange={onBusyChange} />;
+  if (editing) return <FinancePlanningForm schedule={schedule} occurrence={null} editSchedule={true} activity={activity} recurrence={recurrence} planning={planning} reminders={reminders} initialRecurring={true} onClose={() => setEditing(false)} onRefresh={onRefresh} onBusyChange={onBusyChange} />;
   const nextDue = schedule.next_due_date;
   const daysUntil = nextDue ? Math.round((new Date(`${nextDue}T12:00:00`).getTime() - new Date(`${localCalendarDate()}T12:00:00`).getTime()) / 86400000) : null;
   const nextDueNote = nextDue && daysUntil !== null ? schedule.paused ? "Schedule paused" : daysUntil === 0 ? "Due today" : daysUntil > 0 ? `Due in ${daysUntil} day${daysUntil === 1 ? "" : "s"}` : `${Math.abs(daysUntil)} day${daysUntil === -1 ? "" : "s"} overdue` : "This plan has ended";
@@ -109,7 +111,7 @@ function SchedulePanel({ schedule, occurrence, activity, recurrence, planning, r
     {schedule.obligation_id && <p className="text-sm">Linked {schedule.type === "expense" ? "debt" : "receivable"}: {reminders.obligations.find(row => row.id === schedule.obligation_id)?.name ?? "obligation"}. Pending occurrences require principal review.</p>}
     <div className="flex flex-wrap gap-2" aria-label="Schedule actions">
       <Button variant="outline" disabled={recurrence.busy || planning.busy} onClick={() => setEditing(true)}>Edit plan</Button>
-      <Button loading={recurrence.busy} variant="outline" disabled={recurrence.busy || planning.busy} onClick={() => void recurrence.save(schedule.id, schedule.paused ? "resume" : "pause", { version: schedule.version }).then(result => { if (result) onRefresh(); })}>{recurrence.busy ? "Saving…" : schedule.paused ? "Resume schedule" : "Pause schedule"}</Button>
+      <Button loading={recurrence.busy} variant="outline" disabled={recurrence.busy || planning.busy} onClick={() => void recurrence.save(schedule.id, schedule.paused ? "resume" : "pause", { version: schedule.version })}>{recurrence.busy ? "Saving…" : schedule.paused ? "Resume schedule" : "Pause schedule"}</Button>
       <AlertDialog>
         <AlertDialogTrigger render={<Button variant="outline" className="text-destructive" disabled={recurrence.busy || planning.busy}>Delete plan</Button>} />
         <AlertDialogContent size="sm">
@@ -124,7 +126,7 @@ function SchedulePanel({ schedule, occurrence, activity, recurrence, planning, r
         </AlertDialogContent>
       </AlertDialog>
     </div>
-    <FinanceSchedulePayments scheduleId={schedule.id} paused={schedule.paused} nextDueDate={schedule.next_due_date} pendingCount={schedule.pending_count} planning={planning} renderPayment={(plan, onDone, retry) => renderPayment(plan, () => { onDone(); onRefresh(); }, retry)} />
+    <FinanceSchedulePayments scheduleId={schedule.id} paused={schedule.paused} nextDueDate={schedule.next_due_date} pendingCount={schedule.pending_count} planning={planning} renderPayment={renderPayment} />
     {recurrence.saveError && <Alert><AlertDescription>{recurrence.saveError}<Button variant="outline" disabled={recurrence.busy} onClick={onRefresh}>Refresh schedule before editing</Button></AlertDescription></Alert>}
   </div>;
 }

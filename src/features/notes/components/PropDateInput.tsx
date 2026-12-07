@@ -4,7 +4,8 @@ import { useState } from "react";
 import { format, isValid, parse } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export function PropDateInput({ value, onCommit, ariaLabel }: {
   value: string;
@@ -21,7 +22,7 @@ export function PropDateInput({ value, onCommit, ariaLabel }: {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-label={ariaLabel}
-        className="min-w-0 flex-1 truncate rounded text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50"
+        className={cn(buttonVariants({ variant: "ghost" }), "min-w-0 flex-1 justify-start truncate font-normal")}
       >
         {selected ? format(selected, "MMM d, yyyy") : value || <span className="text-muted-foreground">—</span>}
       </PopoverTrigger>

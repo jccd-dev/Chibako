@@ -12,13 +12,22 @@ import { RichTextEditor } from "@/features/notes/components/editor/RichTextEdito
 import { taskFolder } from "@/features/calendar/task-folder";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { ActivityOrb, LoadingStatus } from "@/components/LoadingStatus";
+import { ActivityOrb, LoadingSkeleton } from "@/components/LoadingStatus";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { DateInput } from "@/components/ui/date-inputs";
 import { FolderPicker } from "@/components/FolderPicker";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface TaskValues {
   title: string;
@@ -34,6 +43,12 @@ interface TaskLookups {
   folders: string[];
   defs: PropertyDef[];
   notes: NoteSummary[];
+}
+
+/** Lets the drawer ask an unsaved new task whether it has input worth keeping, and save it. */
+interface CreateGuard {
+  dirty: () => boolean;
+  save: () => Promise<boolean>;
 }
 
 const SAVE_LABEL = { saved: "Saved", saving: "Saving…", unsaved: "Unsaved changes", error: "Save failed" } as const;
@@ -59,6 +74,9 @@ export function TaskDrawer({ open, noteId, date, onOpenChange }: {
   const [note, setNote] = useState<Note | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const flushRef = useRef<(() => Promise<boolean>) | null>(null);
+  const createGuardRef = useRef<CreateGuard | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [savingOnClose, setSavingOnClose] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -79,36 +97,73 @@ export function TaskDrawer({ open, noteId, date, onOpenChange }: {
 
   async function requestOpenChange(next: boolean) {
     if (next) return onOpenChange(true);
+    // An unsaved new task would be lost, so ask before closing.
+    if (createGuardRef.current?.dirty()) return setConfirmClose(true);
     // Keep the drawer (and its edits) open when the last save fails, like the Note page does.
     if (flushRef.current && !(await flushRef.current())) return;
+    onOpenChange(false);
+  }
+
+  async function saveAndClose() {
+    setSavingOnClose(true);
+    const saved = await createGuardRef.current?.save();
+    setSavingOnClose(false);
+    setConfirmClose(false);
+    if (saved) onOpenChange(false);
+  }
+
+  function discardAndClose() {
+    setConfirmClose(false);
     onOpenChange(false);
   }
 
   return (
     <Sheet open={open} onOpenChange={(next) => void requestOpenChange(next)}>
       <SheetContent side="right" className="w-full! gap-0 sm:w-1/2! sm:max-w-none!">
-        <SheetHeader className="border-b border-border">
+        <SheetHeader className="gap-0.5 border-b border-border py-3 pr-12 pl-4">
           <SheetTitle>{note ? "Task" : "New task"}</SheetTitle>
           <SheetDescription>{note ? "Changes save automatically." : "A task is a Note with Type set to task. Save it in any folder."}</SheetDescription>
         </SheetHeader>
         {loadError ? (
           <p className="p-4 text-sm text-destructive" role="alert">{loadError}</p>
         ) : !lookups || (noteId && !note) ? (
-          <LoadingStatus size={96} className="flex-1 flex-col justify-center p-6">Loading task…</LoadingStatus>
+          <LoadingSkeleton rows={5} className="flex-1 p-6">Loading task…</LoadingSkeleton>
         ) : note ? (
           <TaskEditor key={note.id} initial={note} lookups={lookups} flushRef={flushRef} />
         ) : (
-          <TaskCreateForm date={date} lookups={lookups} onCreated={setNote} />
+          <TaskCreateForm
+            date={date}
+            lookups={lookups}
+            guardRef={createGuardRef}
+            onCreated={setNote}
+            onCancel={() => void requestOpenChange(false)}
+          />
         )}
       </SheetContent>
+      <AlertDialog open={confirmClose} onOpenChange={(next) => { if (!savingOnClose) setConfirmClose(next); }}>
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Save this task?</AlertDialogTitle>
+            <AlertDialogDescription>This task hasn&apos;t been created yet. Closing without saving discards it.</AlertDialogDescription>
+          </AlertDialogHeader>
+          {/* Three choices don't fit the small dialog's two-column footer, so stack them, primary first. */}
+          <AlertDialogFooter className="grid-cols-1!">
+            <Button loading={savingOnClose} onClick={() => void saveAndClose()}>Save task</Button>
+            <Button variant="outline" disabled={savingOnClose} onClick={discardAndClose}>Discard</Button>
+            <AlertDialogCancel variant="ghost" disabled={savingOnClose}>Keep editing</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Sheet>
   );
 }
 
-function TaskCreateForm({ date, lookups, onCreated }: {
+function TaskCreateForm({ date, lookups, guardRef, onCreated, onCancel }: {
   date: string;
   lookups: TaskLookups;
+  guardRef: RefObject<CreateGuard | null>;
   onCreated: (note: Note) => void;
+  onCancel: () => void;
 }) {
   const [values, setValues] = useState<TaskValues>({ title: "", folder: "", type: "task", date, endDate: "", status: "", priority: "" });
   const [body, setBody] = useState("");
@@ -116,9 +171,11 @@ function TaskCreateForm({ date, lookups, onCreated }: {
   const [saving, setSaving] = useState(false);
   const target = nested ? taskFolder(values.folder) : values.folder;
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!values.title.trim()) return;
+  async function create(): Promise<boolean> {
+    if (!values.title.trim()) {
+      toast.error("Add a title to save the task");
+      return false;
+    }
     setSaving(true);
     try {
       const properties: Record<string, PropValue> = {};
@@ -134,31 +191,44 @@ function TaskCreateForm({ date, lookups, onCreated }: {
       }));
       notifyNotesChanged();
       onCreated(note);
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not create the task");
       setSaving(false);
+      return false;
     }
   }
 
+  useEffect(() => {
+    guardRef.current = {
+      dirty: () => Boolean(values.title.trim() || body.trim() || values.endDate || values.status || values.priority || values.folder),
+      save: create,
+    };
+    return () => { guardRef.current = null; };
+  });
+
   return (
-    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-      <TaskFields values={values} lookups={lookups} onChange={(field, value) => setValues((v) => ({ ...v, [field]: value }))} />
-      <div className="min-h-48 shrink-0 rounded-md border border-border px-3 py-2" aria-label="Task body">
-        <RichTextEditor
-          noteId="new"
-          markdown={body}
-          selfTitle={values.title}
-          allNotes={lookups.notes}
-          onBodyChange={setBody}
-          onNavigate={() => {}}
-        />
+    <form onSubmit={(event) => { event.preventDefault(); void create(); }} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+        <TaskFields values={values} lookups={lookups} onChange={(field, value) => setValues((v) => ({ ...v, [field]: value }))} />
+        <div className="min-h-48 shrink-0 rounded-md border border-border px-3 py-2" aria-label="Task body">
+          <RichTextEditor
+            noteId="new"
+            markdown={body}
+            selfTitle={values.title}
+            allNotes={lookups.notes}
+            onBodyChange={setBody}
+            onNavigate={() => {}}
+          />
+        </div>
+        <Field orientation="horizontal">
+          <Checkbox id="task-nested" checked={nested} onCheckedChange={(checked) => setNested(checked)} />
+          <FieldLabel htmlFor="task-nested" className="font-normal">Put it in a Tasks subfolder</FieldLabel>
+        </Field>
+        <p className="text-xs text-muted-foreground" data-testid="task-target-folder">Saves to {target || "Vault root"}</p>
       </div>
-      <Field orientation="horizontal">
-        <Checkbox id="task-nested" checked={nested} onCheckedChange={(checked) => setNested(checked)} />
-        <FieldLabel htmlFor="task-nested" className="font-normal">Put it in a Tasks subfolder</FieldLabel>
-      </Field>
-      <p className="text-xs text-muted-foreground" data-testid="task-target-folder">Saves to {target || "Vault root"}</p>
-      <div className="flex justify-end">
+      <div className="flex shrink-0 justify-end gap-2 border-t border-border p-4">
+        <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
         <Button type="submit" loading={saving} disabled={!values.title.trim()}>Create task</Button>
       </div>
     </form>
@@ -211,19 +281,21 @@ function TaskEditor({ initial, lookups, flushRef }: {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-      <TaskFields values={values} lookups={lookups} onChange={change} />
-      <div className="min-h-48 shrink-0 rounded-md border border-border px-3 py-2" aria-label="Task body">
-        <RichTextEditor
-          noteId={initial.id}
-          markdown={body}
-          selfTitle={title}
-          allNotes={lookups.notes}
-          onBodyChange={(md) => patch({ content: serializeFrontmatter(parseFrontmatter(content).props) + md })}
-          onNavigate={navigate}
-        />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+        <TaskFields values={values} lookups={lookups} onChange={change} />
+        <div className="min-h-48 shrink-0 rounded-md border border-border px-3 py-2" aria-label="Task body">
+          <RichTextEditor
+            noteId={initial.id}
+            markdown={body}
+            selfTitle={title}
+            allNotes={lookups.notes}
+            onBodyChange={(md) => patch({ content: serializeFrontmatter(parseFrontmatter(content).props) + md })}
+            onNavigate={navigate}
+          />
+        </div>
       </div>
-      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border p-4 text-xs text-muted-foreground">
         <span role="status" className="flex items-center gap-2">{saveState === "saving" && <ActivityOrb state="background" size={16} />}{SAVE_LABEL[saveState]}</span>
         <Link href={`/app/note/${note?.id ?? initial.id}`} className="font-medium text-foreground underline-offset-4 hover:underline">Open full note</Link>
       </div>
@@ -291,7 +363,7 @@ function ChoiceField({ label, value, options, onChange, emptyLabel = "—", clas
           value={value}
           onValueChange={(next) => { if (next !== null) onChange(next); }}
         >
-          <SelectTrigger id={id} aria-label={ariaLabel} className="w-full px-2 py-0.5 text-xs/relaxed shadow-none data-[size=default]:h-7 bg-input/20 [&_svg:not([class*='size-'])]:size-3.5">
+          <SelectTrigger id={id} aria-label={ariaLabel} className="w-full shadow-none bg-input/20">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

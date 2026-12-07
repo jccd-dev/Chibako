@@ -1,7 +1,7 @@
 "use client";
 
 import { CompactMoney } from "./CompactMoney";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 
 import { useEffect, useRef, useState, type HTMLAttributes } from "react";
@@ -393,9 +393,9 @@ export function FinanceOverviewDashboard({
                         : reports.error}
                     </p>
                   ) : (
-                    <LoadingStatus className="mt-2 text-xs">
+                    <LoadingSkeleton className="mt-2 text-xs">
                       Loading cash flow…
-                    </LoadingStatus>
+                    </LoadingSkeleton>
                   )}
                 </>
               ) : (
@@ -467,7 +467,7 @@ export function FinanceOverviewDashboard({
               <CardAction>
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   aria-label="Edit budgets"
                   onClick={() => onNavigateTab("planning")}
                 >
@@ -525,7 +525,7 @@ export function FinanceOverviewDashboard({
         </div>
         <div className="grid min-w-0 gap-3 md:grid-cols-3">
           <FinanceCostAnalysis report={report} onCategoryFilter={onCategoryFilter} />
-          <FinanceGoals />
+          <FinanceGoals collapsible={false} />
           <Card size="sm" className="">
             <CardHeader>
               <CardTitle>Planned activity</CardTitle>
@@ -533,7 +533,7 @@ export function FinanceOverviewDashboard({
               <CardAction>
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   aria-label="Add a plan"
                   onClick={() => onNavigateTab("planning")}
                 >
@@ -640,7 +640,7 @@ export function FinanceOverviewDashboard({
                 <div className="flex items-center gap-1">
                   <Button
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     aria-label="Previous accounts"
                     disabled={bounds.atStart}
                     onClick={() => slideStep(-1)}
@@ -649,7 +649,7 @@ export function FinanceOverviewDashboard({
                   </Button>
                   <Button
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     aria-label="Next accounts"
                     disabled={bounds.atEnd}
                     onClick={() => slideStep(1)}

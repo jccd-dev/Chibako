@@ -87,7 +87,7 @@ export function FinancePlanCategories({
           <ToggleGroupItem
             key={row.id}
             value={row.id}
-            className="h-auto min-h-7 max-w-full gap-1.5 px-2 py-1 whitespace-normal text-left"
+            className="h-auto min-h-9 max-w-full gap-1.5 px-2 py-1 whitespace-normal text-left"
           >
             <IconCategory aria-hidden="true" />
             {row.name}
@@ -112,7 +112,7 @@ export function FinancePlanCategories({
               <ToggleGroupItem
                 key={row.id}
                 value={row.id}
-                className="h-auto min-h-7 max-w-full gap-1.5 px-2 py-1 whitespace-normal text-left"
+                className="h-auto min-h-9 max-w-full gap-1.5 px-2 py-1 whitespace-normal text-left"
               >
                 {row.name}
                 {row.archived ? " (archived)" : ""}

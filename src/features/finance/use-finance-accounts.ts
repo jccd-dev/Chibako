@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FinanceAccount } from "./types";
 import type { FinanceOverview } from "./overview-types";
+import { notifyFinanceChanged, useOnFinanceChanged } from "./finance-changed";
 type AccountPage = { accounts: FinanceAccount[]; total: number };
 
 async function readJson<T>(response: Response): Promise<T> {
@@ -27,10 +28,9 @@ export function useFinanceAccounts() {
   const saving = useRef(false);
   const loadSequence = useRef(0);
 
-  const refresh = useCallback(async () => {
+  // Reloads triggered by a finance change keep the current data on screen; only `refresh` shows loading again.
+  const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
-    setLoading(true);
-    setLoadError("");
     try {
       const [page, position] = await Promise.all([
         fetch("/api/finance/accounts?limit=100&archived=all").then(
@@ -50,6 +50,7 @@ export function useFinanceAccounts() {
       if (sequence !== loadSequence.current) return;
       setAllAccounts(rows);
       setSummary(position);
+      setLoadError("");
     } catch (error) {
       if (sequence === loadSequence.current)
         setLoadError(
@@ -61,18 +62,15 @@ export function useFinanceAccounts() {
       if (sequence === loadSequence.current) setLoading(false);
     }
   }, []);
-
+  const refresh = useCallback(() => { setLoading(true); setLoadError(""); return load(); }, [load]);
+  useOnFinanceChanged(() => { void load(); });
   useEffect(() => {
-    const changed = () => {
-      void refresh();
-    };
-    changed();
-    window.addEventListener("finance-changed", changed);
+    const initial = () => { void load(); };
+    initial();
     return () => {
       loadSequence.current += 1;
-      window.removeEventListener("finance-changed", changed);
     };
-  }, [refresh]);
+  }, [load]);
 
   async function save(
     id: string | null,
@@ -101,7 +99,7 @@ export function useFinanceAccounts() {
       ).then(readJson<{ account: FinanceAccount }>);
       pending.current = null;
       setNotice(message);
-      await refresh();
+      notifyFinanceChanged();
       return result.account;
     } catch (error) {
       setSaveError(

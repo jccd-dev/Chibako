@@ -14,7 +14,7 @@ import { CounterpartyChips } from "./FinanceObligationCreate";
 import type { FinanceObligationsController } from "@/features/finance/use-finance-obligations";
 import type { FinanceObligation, FinanceObligationHistoryEntry } from "@/features/finance/obligation-types";
 import { financeDrawerFooter, formatHistoryDate, formatPHP } from "@/features/finance/presentation";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 export const obligationStatus = (status: FinanceObligation["status"]) => ({ open: "Open", paid: "Paid in full", written_off: "Written off", settled: "Settled" })[status];
 const counterpartyLabel = { person: "Person", entity: "Entity", organization: "Organization" } as const;
@@ -32,7 +32,7 @@ export function FinanceObligationDetail({ o, onInspectActivity }: { o: FinanceOb
     await o.save();
   }
   return <div className="flex flex-1 flex-col gap-6 p-4 pb-0 sm:p-6 sm:pb-0">
-    {o.inspecting && <LoadingStatus>Loading obligation…</LoadingStatus>}
+    {o.inspecting && <LoadingSkeleton>Loading obligation…</LoadingSkeleton>}
     {o.inspectError && <Alert><AlertDescription>{o.inspectError}<Button variant="outline" onClick={() => { if (editing) void o.openEdit(editing); }}>Retry obligation inspection</Button></AlertDescription></Alert>}
     {editing && <>
       <section aria-label="Progress" className="flex flex-col gap-3">
@@ -48,8 +48,8 @@ export function FinanceObligationDetail({ o, onInspectActivity }: { o: FinanceOb
         {editing.notes && <div><dt className="text-muted-foreground">Notes</dt><dd className="whitespace-pre-wrap break-words">{editing.notes}</dd></div>}
       </dl>
       {editing.status !== "open" && <p className="text-sm text-muted-foreground">This obligation is closed: {obligationStatus(editing.status)}. Paid and written-off amounts stay distinct; no further payments or write-offs are taken.</p>}
-      {o.notice && <p role="status" className="text-sm">{o.notice}</p>}
-      {o.saveError && <Alert><AlertDescription>{o.saveError}</AlertDescription></Alert>}
+      {o.panel === "definition" && o.notice && <p role="status" className="text-sm">{o.notice}</p>}
+      {o.panel === "definition" && o.saveError && <Alert><AlertDescription>{o.saveError}</AlertDescription></Alert>}
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={disabled || !openActions} onClick={o.startPayment}>{debt ? "Log payment" : "Log collection"}</Button>
         <Button variant="outline" disabled={disabled || editing.archived} onClick={o.startMovement}>Add more</Button>
@@ -94,7 +94,7 @@ function ObligationHistory({ o }: { o: FinanceObligationsController }) {
   return <section aria-label="Money movement history" className="border-t border-border pt-5">
     <h3 className="font-semibold">Money movements</h3>
     <p className="mt-1 text-sm text-muted-foreground">Newest first. Borrowing, lending and principal payments stay outside income and spending reports.</p>
-    {o.historyError ? <Alert className="mt-4"><AlertDescription>{o.historyError}<Button variant="outline" onClick={() => o.changeHistoryOffset(o.historyOffset)}>Retry history</Button></AlertDescription></Alert> : o.historyLoading && !o.history ? <LoadingStatus className="py-4 text-sm text-muted-foreground">Loading history…</LoadingStatus> : o.history?.entries.length ? <>
+    {o.historyError ? <Alert className="mt-4"><AlertDescription>{o.historyError}<Button variant="outline" onClick={() => o.changeHistoryOffset(o.historyOffset)}>Retry history</Button></AlertDescription></Alert> : o.historyLoading && !o.history ? <LoadingSkeleton className="py-4 text-sm text-muted-foreground">Loading history…</LoadingSkeleton> : o.history?.entries.length ? <>
       <ul className="divide-y divide-border">{o.history.entries.map(entry => <li key={entry.id}>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 py-2.5">
           <p className="min-w-0 truncate text-sm font-medium">{entryLabel(entry)}</p>

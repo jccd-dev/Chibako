@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import type { ActivityPage } from "../activity-types";
 import { financeJson } from "../client-json";
+import { useFinanceRevision } from "../finance-changed";
 import { formatPHP, formatHistoryDate } from "../presentation";
 import { FinanceTransactionRow } from "./FinanceTransactionRow";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 const labels = {
   income: "Income",
@@ -32,6 +33,7 @@ export function FinanceAccountHistory({
   const [page, setPage] = useState<{ key: string; value: ActivityPage } | null>(null);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
   const [reload, setReload] = useState(0);
+  const revision = useFinanceRevision();
   const requestKey = `${accountId}:${reload}`;
   const visiblePage = page?.key === requestKey ? page.value : null;
   const visibleError = error?.key === requestKey ? error.message : "";
@@ -55,7 +57,7 @@ export function FinanceAccountHistory({
               : "Could not load account history." });
       });
     return () => abort.abort();
-  }, [accountId, reload, requestKey]);
+  }, [accountId, reload, requestKey, revision]);
 
   return (
     <section className="flex flex-col gap-3" aria-label="Account history">
@@ -80,9 +82,9 @@ export function FinanceAccountHistory({
           </AlertDescription>
         </Alert>
       ) : !visiblePage ? (
-        <LoadingStatus className="text-sm text-muted-foreground">
+        <LoadingSkeleton className="text-sm text-muted-foreground">
           Loading history…
-        </LoadingStatus>
+        </LoadingSkeleton>
       ) : !visiblePage.transactions.length ? (
         <p className="text-sm text-muted-foreground">
           No recorded activity. The opening balance is shown above.

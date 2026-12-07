@@ -1,11 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
-  IconBot,
-  IconGear,
-  IconGraph,
   IconKeyboard,
   IconMoon,
   IconSun,
@@ -14,21 +11,11 @@ import { useTheme } from "@/components/providers/ThemeProvider";
 import { IconTip } from "@/components/IconTip";
 import { NoteTabs } from "@/features/notes/components/NoteTabs";
 import { ShortcutsDialog } from "@/components/layout/ShortcutsDialog";
-import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  IconCalendarMonth,
-  IconChecklist,
-  IconDotsVertical,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
   IconListDetails,
-  IconWallet,
 } from "@tabler/icons-react";
 
 export function TopBar({
@@ -36,15 +23,15 @@ export function TopBar({
   onToggleSidebar,
 }: {
   sidebarOpen: boolean;
-  /** Omitted where the file panel cannot open (desktop Home). */
+  /** Omitted where the sidebar cannot open (desktop Home, mobile Finance). */
   onToggleSidebar?: () => void;
 }) {
-  const router = useRouter();
   const pathname = usePathname();
   const { toggle } = useTheme();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
   const onNotePage = pathname?.startsWith("/app/note") ?? false;
+  const onFinance = pathname === "/app/finance";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -67,7 +54,7 @@ export function TopBar({
   }, []);
 
   return (
-    <header className="flex h-11 min-w-0 items-center border-b border-border px-2 sm:px-3">
+    <header className={cn("h-11 min-w-0 items-center border-b border-border px-2 sm:px-3", onFinance ? "hidden md:flex" : "flex")}>
       <div className="flex h-full min-w-0 flex-1 items-center gap-1">
         {onToggleSidebar && <IconTip
           label={sidebarOpen ? "Hide left sidebar" : "Show left sidebar"}
@@ -83,90 +70,28 @@ export function TopBar({
         <NoteTabs />
       </div>
 
-      <div className="flex h-full shrink-0 items-center gap-1">
-        <div className="hidden items-center gap-1 md:flex">
-          <IconTip label="Toggle theme" onClick={toggle}>
-            <IconSun size={15} className="dark:hidden" />
-            <IconMoon size={15} className="hidden dark:block" />
-          </IconTip>
+      <div className="hidden h-full shrink-0 items-center gap-1 md:flex">
+        <IconTip label="Toggle theme" onClick={toggle}>
+          <IconSun size={15} className="dark:hidden" />
+          <IconMoon size={15} className="hidden dark:block" />
+        </IconTip>
+        <IconTip
+          label="Keyboard shortcuts (⌘/)"
+          onClick={() => setShortcutsOpen(true)}
+        >
+          <IconKeyboard size={15} />
+        </IconTip>
+        {onNotePage && (
           <IconTip
-            label="Keyboard shortcuts (⌘/)"
-            onClick={() => setShortcutsOpen(true)}
-          >
-            <IconKeyboard size={15} />
-          </IconTip>
-          {onNotePage && (
-            <IconTip
-              label={linksOpen ? "Hide note details" : "Show note details"}
-              onClick={() =>
-                window.dispatchEvent(new Event("chibako:toggle-links"))
-              }
-              active={linksOpen}
-            >
-              <IconListDetails size={15} />
-            </IconTip>
-          )}
-        </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                className="rounded-md bg-muted/60 hover:bg-muted md:hidden"
-                aria-label="More workspace actions"
-              />
+            label={linksOpen ? "Hide note details" : "Show note details"}
+            onClick={() =>
+              window.dispatchEvent(new Event("chibako:toggle-links"))
             }
+            active={linksOpen}
           >
-            <IconDotsVertical />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem onClick={() => router.push("/app/finance")}>
-              <IconWallet />
-              Finance
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => router.push("/app/calendar")}>
-              <IconCalendarMonth />
-              Calendar
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => router.push("/app/tasks")}>
-              <IconChecklist />
-              Tasks
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => router.push("/app/graph")}>
-              <IconGraph />
-              Graph
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={toggle}>
-              <IconSun className="dark:hidden" />
-              <IconMoon className="hidden dark:block" />
-              Toggle theme
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => router.push("/app/settings")}>
-              <IconGear />
-              Settings
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => router.push("/app/agent")}>
-              <IconBot />
-              Agent access
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setShortcutsOpen(true)}>
-              <IconKeyboard />
-              Keyboard shortcuts
-            </DropdownMenuItem>
-            {onNotePage && (
-              <DropdownMenuItem
-                onClick={() =>
-                  window.dispatchEvent(new Event("chibako:toggle-links"))
-                }
-              >
-                <IconListDetails />
-                Note details
-                {linksOpen && <span className="ml-auto text-primary">✓</span>}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+            <IconListDetails size={15} />
+          </IconTip>
+        )}
       </div>
 
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />

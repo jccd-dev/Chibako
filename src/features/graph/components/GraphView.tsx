@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { IconAdjustmentsHorizontal } from "@tabler/icons-react";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   forceSimulation,
   forceLink,
@@ -28,6 +29,8 @@ import { GraphLegend } from "@/features/graph/components/GraphLegend";
 import { GraphPatternSwitch } from "@/features/graph/components/GraphPatternSwitch";
 import { useGraphViewport, type GraphBounds } from "@/features/graph/use-graph-viewport";
 import { FolderPicker } from "@/components/FolderPicker";
+import { Button } from "@/components/ui/button";
+import { Toggle } from "@/components/ui/toggle";
 
 interface GraphNode extends SimulationNodeDatum {
   id: string;
@@ -366,16 +369,16 @@ export function GraphView() {
   return (
     <div ref={wrapRef} className="relative h-full w-full overflow-hidden">
       <div className="absolute left-4 top-4 z-10 flex flex-col items-start gap-2 sm:flex-row sm:items-center">
-        <button
-          type="button"
-          className="flex items-center gap-1.5 rounded-lg border border-border bg-popover px-3 py-2.5 text-xs font-medium text-muted-foreground sm:hidden"
+        <Button
+          variant="outline"
+          className="bg-popover text-muted-foreground sm:hidden dark:bg-popover"
           onClick={() => setControlsOpen((v) => !v)}
           aria-expanded={controlsOpen}
           aria-controls="graph-controls"
         >
-          <IconAdjustmentsHorizontal className="size-4" aria-hidden="true" />
+          <IconAdjustmentsHorizontal data-icon="inline-start" aria-hidden="true" />
           {controlsOpen ? "Hide controls" : "Controls"}
-        </button>
+        </Button>
         <div id="graph-controls" className={cn("w-44 flex-col items-stretch gap-2 sm:flex sm:w-auto sm:flex-row sm:items-center", controlsOpen ? "flex" : "hidden")}>
         <FolderPicker
           aria-label="Filter by folder"
@@ -383,48 +386,41 @@ export function GraphView() {
           value={folder}
           emptyLabel="All folders"
           onChange={setFolder}
-          className="h-auto rounded-lg border-border bg-popover px-2.5 py-2.5 text-xs text-muted-foreground hover:text-foreground sm:py-1.5 dark:bg-popover dark:hover:bg-popover"
+          className="bg-popover dark:bg-popover dark:hover:bg-popover"
         />
-        <button
-          className={cn(
-            "rounded-lg border px-2.5 py-2.5 text-xs font-medium transition sm:py-1.5",
-            orphansOnly
-              ? "border-primary bg-primary/12 text-primary"
-              : "border-border bg-popover text-muted-foreground"
-          )}
-          onClick={() => setOrphansOnly((v) => !v)}
+        <Toggle
+          variant="outline"
+          className="bg-popover"
+          pressed={orphansOnly}
+          onPressedChange={setOrphansOnly}
           title="Highlight notes with no links"
-          aria-pressed={orphansOnly}
         >
           Orphans ({orphanCount})
-        </button>
+        </Toggle>
         <GraphPatternSwitch value={pattern} onChange={setPattern} />
-        <button
-          className={cn(
-            "rounded-lg border px-2.5 py-2.5 text-xs font-medium transition sm:py-1.5",
-            labels
-              ? "border-primary bg-primary/12 text-primary"
-              : "border-border bg-popover text-muted-foreground"
-          )}
-          onClick={() => setLabels(!labels)}
+        <Toggle
+          variant="outline"
+          className="bg-popover"
+          pressed={labels}
+          onPressedChange={setLabels}
           title="Show index note labels"
-          aria-pressed={labels}
         >
           Labels
-        </button>
-        <button
-          className="rounded-lg border border-border bg-popover px-2.5 py-2.5 text-xs text-muted-foreground transition hover:text-foreground sm:py-1.5"
+        </Toggle>
+        <Button
+          variant="outline"
+          className="bg-popover text-muted-foreground dark:bg-popover"
           onClick={resetView}
           title="Reset zoom, pan, and layout"
         >
           Reset view
-        </button>
+        </Button>
         </div>
       </div>
       {loadError ? (
         <p role="alert" className="absolute inset-0 flex items-center justify-center p-6 text-sm text-destructive">{loadError}</p>
       ) : !data ? (
-        <LoadingStatus size={96} className="absolute inset-0 flex-col justify-center p-6">Loading graph…</LoadingStatus>
+        <LoadingSkeleton className="absolute inset-0 p-6" shape={<Skeleton className="h-full w-full rounded-xl" />}>Loading graph…</LoadingSkeleton>
       ) : !nodes.length && (
         <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
           No notes yet — create a note to start the graph.

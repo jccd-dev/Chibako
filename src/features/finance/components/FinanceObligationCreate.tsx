@@ -32,9 +32,9 @@ export const createSheetText = {
 export function CounterpartyChips({ value, onChange, disabled }: { value: FinanceObligation["counterparty_type"]; onChange: (next: FinanceObligation["counterparty_type"]) => void; disabled?: boolean }) {
   return <ToggleGroup aria-label="Counterparty type" value={value ? [value] : []} variant="outline" disabled={disabled} className="w-full"
     onValueChange={values => onChange(values[0] === "person" || values[0] === "entity" || values[0] === "organization" ? values[0] : null)}>
-    <ToggleGroupItem value="person" className="min-h-11 flex-1"><IconUser aria-hidden="true" />Person</ToggleGroupItem>
-    <ToggleGroupItem value="entity" className="min-h-11 flex-1"><IconBuilding aria-hidden="true" />Entity</ToggleGroupItem>
-    <ToggleGroupItem value="organization" className="min-h-11 flex-1"><IconUsers aria-hidden="true" />Organization</ToggleGroupItem>
+    <ToggleGroupItem value="person" className="flex-1"><IconUser aria-hidden="true" />Person</ToggleGroupItem>
+    <ToggleGroupItem value="entity" className="flex-1"><IconBuilding aria-hidden="true" />Entity</ToggleGroupItem>
+    <ToggleGroupItem value="organization" className="flex-1"><IconUsers aria-hidden="true" />Organization</ToggleGroupItem>
   </ToggleGroup>;
 }
 

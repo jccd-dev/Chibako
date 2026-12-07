@@ -21,7 +21,7 @@ import { groupAccounts } from "../account-grouping";
 import { formatHistoryDate, formatPHP, localCalendarDate } from "../presentation";
 import type { FinanceAccount } from "../types";
 import type { FinanceAccountsController } from "../use-finance-accounts";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 export function FinanceAccounts({
   finance,
@@ -61,7 +61,6 @@ export function FinanceAccounts({
             render={
               <Button
                 size="icon"
-                className="size-11"
                 aria-label="Add account"
                 onClick={() => onOpen()}
               />
@@ -90,9 +89,9 @@ export function FinanceAccounts({
         </p>
       )}
       {finance.loading ? (
-        <LoadingStatus className="min-h-24 justify-center">
+        <LoadingSkeleton>
           Loading accounts…
-        </LoadingStatus>
+        </LoadingSkeleton>
       ) : !finance.total ? (
         <Empty>
           <EmptyHeader>

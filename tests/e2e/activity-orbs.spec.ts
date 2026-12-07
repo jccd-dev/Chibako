@@ -45,7 +45,7 @@ test("search failures replace the orb with an error, rather than no matches", as
   } finally { release(); }
 });
 
-test("settings loading and failed saves release their orbs without changing saved data", async ({ page }) => {
+test("settings loading shows a skeleton and failed saves release their orb without changing saved data", async ({ page }) => {
   await authenticate(page);
   const before = await page.request.get("/api/schema");
   const original = await before.json();
@@ -53,7 +53,8 @@ test("settings loading and failed saves release their orbs without changing save
   try {
     await page.goto("/app/settings");
     const loading = page.getByRole("status").filter({ hasText: "Loading settings…" });
-    await expect(loading.locator("svg")).toBeVisible();
+    await expect(loading.locator("[data-slot=skeleton]").first()).toBeVisible();
+    await expect(loading.locator("svg")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save schema", exact: true })).toBeDisabled();
     releaseLoad();
     await expect(loading).toHaveCount(0);
@@ -73,13 +74,13 @@ test("settings loading and failed saves release their orbs without changing save
   } finally { releaseLoad(); }
 });
 
-test("graph failure replaces its panel orb with an error", async ({ page }) => {
+test("graph failure replaces its panel skeleton with an error", async ({ page }) => {
   await authenticate(page);
   const release = await pauseRequest(page, "**/api/graph");
   try {
     await page.goto("/app/graph");
     const loading = page.getByRole("status").filter({ hasText: "Loading graph…" });
-    await expect(loading.locator("svg")).toHaveCSS("width", "96px");
+    await expect(loading.locator("[data-slot=skeleton]")).toBeVisible();
     await expect(page.getByText("No notes yet — create a note to start the graph.")).toHaveCount(0);
     release("Graph unavailable");
     await expect(page.getByRole("alert").filter({ hasText: "Could not load the graph" })).toBeVisible();
@@ -87,7 +88,7 @@ test("graph failure replaces its panel orb with an error", async ({ page }) => {
   } finally { release(); }
 });
 
-test("task drawer shows a panel orb until its lookups arrive", async ({ page }) => {
+test("task drawer shows a skeleton until its lookups arrive", async ({ page }) => {
   await authenticate(page);
   await page.goto("/app/tasks");
   const release = await pauseRequest(page, "**/api/properties");
@@ -95,7 +96,7 @@ test("task drawer shows a panel orb until its lookups arrive", async ({ page }) 
     await page.getByRole("button", { name: "New task" }).click();
     const drawer = page.getByRole("dialog");
     const loading = drawer.getByRole("status").filter({ hasText: "Loading task…" });
-    await expect(loading.locator("svg")).toHaveCSS("width", "96px");
+    await expect(loading.locator("[data-slot=skeleton]").first()).toBeVisible();
     release();
     await expect(drawer.getByLabel("Task title")).toBeVisible();
     await expect(loading).toHaveCount(0);
@@ -197,7 +198,7 @@ test("sign-in connection failures release the button orb", async ({ page, contex
 
 for (const theme of ["light", "dark"]) {
   for (const width of [390, 1440]) {
-    test(`panel orb follows ${theme} theme at ${width}px and respects reduced motion`, async ({ page }, testInfo) => {
+    test(`panel skeleton follows ${theme} theme at ${width}px and respects reduced motion`, async ({ page }, testInfo) => {
       const errors: string[] = [];
       page.on("pageerror", error => errors.push(error.message));
       page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
@@ -209,25 +210,21 @@ for (const theme of ["light", "dark"]) {
       try {
         await page.goto("/app/graph");
         const loading = page.getByRole("status").filter({ hasText: "Loading graph…" });
-        const orb = loading.locator("svg");
-        await expect(orb).toBeVisible();
-        await expect.poll(() => orb.locator("*").count()).toBeGreaterThan(0);
-        const brand = await page.evaluate(() => {
+        const skeleton = loading.locator("[data-slot=skeleton]");
+        await expect(skeleton).toBeVisible();
+        const muted = await page.evaluate(() => {
           const probe = document.createElement("span");
-          probe.style.color = "var(--brand)";
+          probe.style.backgroundColor = "var(--muted)";
           document.body.append(probe);
-          const color = getComputedStyle(probe).color;
+          const color = getComputedStyle(probe).backgroundColor;
           probe.remove();
           return color;
         });
-        await expect(orb).toHaveCSS("color", brand);
-        await expect(orb).toHaveAttribute("aria-hidden", "true");
-        const stillFrame = await orb.innerHTML();
-        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-        expect(await orb.innerHTML()).toBe(stillFrame);
-        const bounds = await orb.boundingBox();
+        await expect(skeleton).toHaveCSS("background-color", muted);
+        await expect(skeleton).toHaveCSS("animation-name", "none");
+        const bounds = await skeleton.boundingBox();
         expect(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width).toBe(true);
-        await page.screenshot({ path: testInfo.outputPath(`orb-${theme}-${width}.png`) });
+        await page.screenshot({ path: testInfo.outputPath(`skeleton-${theme}-${width}.png`) });
         release();
         await expect(loading).toHaveCount(0);
         expect(errors).toEqual([]);

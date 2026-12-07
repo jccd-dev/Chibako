@@ -5,6 +5,7 @@ import { compareResults, formatReport, loadQuestions, runScoreboard, type Scoreb
 import { createFixtureVault, FIXTURE_QUESTIONS } from "../scripts/scoreboard/fixture/vault";
 import { getDb } from "../src/lib/db";
 import { reindexEmbeddings, staleNoteIds } from "../src/lib/embedding-index";
+import { bumpStoreVersion } from "../src/lib/embedding-store";
 
 // A slow, OpenAI-shaped Provider: deterministic word-hash vectors, with a delay and a failure switch for queries.
 let server: Server;
@@ -106,12 +107,14 @@ test("results from an older version are reported as not comparable", async () =>
 test("a Provider that works but has no stored Embeddings (no_vectors) also refuses to score", async () => {
   const kept = getDb().prepare("SELECT * FROM note_embeddings").all() as Array<Record<string, unknown>>;
   getDb().prepare("DELETE FROM note_embeddings").run();
+  bumpStoreVersion(); // raw SQL bypasses the store, so invalidate the scan cache like a real write would
   try {
     await assert.rejects(runScoreboard({ questions: loadQuestions(FIXTURE_QUESTIONS) }), /no_vectors/);
   } finally {
     const cols = Object.keys(kept[0] ?? {});
     const insert = getDb().prepare(`INSERT INTO note_embeddings (${cols.join(",")}) VALUES (${cols.map((c) => "@" + c).join(",")})`);
     for (const row of kept) insert.run(row);
+    bumpStoreVersion();
   }
 });
 

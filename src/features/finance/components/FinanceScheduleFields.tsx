@@ -72,12 +72,11 @@ export function FinanceScheduleFields({
             <ToggleGroupItem
               key={option.value}
               value={option.value}
-              className="min-h-11 px-3"
             >
               {option.label}
             </ToggleGroupItem>
           ))}
-          <ToggleGroupItem value="custom" className="min-h-11 px-3">
+          <ToggleGroupItem value="custom">
             Custom
           </ToggleGroupItem>
         </ToggleGroup>
@@ -136,10 +135,10 @@ export function FinanceScheduleFields({
           }}
           className="w-full flex-wrap justify-start"
         >
-          <ToggleGroupItem value="automatic" className="min-h-11 px-3">
+          <ToggleGroupItem value="automatic">
             {type === "expense" ? "Auto deduct" : "Auto record"}
           </ToggleGroupItem>
-          <ToggleGroupItem value="manual" className="min-h-11 px-3">
+          <ToggleGroupItem value="manual">
             {type === "expense" ? "Manual mark" : "Manual confirm"}
           </ToggleGroupItem>
         </ToggleGroup>
@@ -203,16 +202,16 @@ export function FinanceScheduleFields({
             }}
             className="w-full flex-wrap justify-start"
           >
-            <ToggleGroupItem value="forever" className="min-h-11 px-3">
+            <ToggleGroupItem value="forever">
               Forever
             </ToggleGroupItem>
-            <ToggleGroupItem value="date" className="min-h-11 px-3">
+            <ToggleGroupItem value="date">
               Until date
             </ToggleGroupItem>
-            <ToggleGroupItem value="payments" className="min-h-11 px-3">
+            <ToggleGroupItem value="payments">
               Payments
             </ToggleGroupItem>
-            <ToggleGroupItem value="total" className="min-h-11 px-3">
+            <ToggleGroupItem value="total">
               Total
             </ToggleGroupItem>
           </ToggleGroup>

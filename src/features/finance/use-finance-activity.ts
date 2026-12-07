@@ -8,12 +8,13 @@ import type { PostedObligationMovement } from "./obligation-types";
 import type { PostedMovement } from "./movement-types";
 import { financeJson as json } from "./client-json";
 import { allocationWarningText, formatPHP, localCalendarDate } from "./presentation";
+import { notifyFinanceChanged, useOnFinanceChanged } from "./finance-changed";
 
 export type ActivityVisibility = "false" | "true" | "all";
 export interface ActivityFilters { obligation_id?: string; q: string; date_from: string; date_to: string; account_id: string; category_id: string; type: string; hidden: ActivityVisibility; reverted: ActivityVisibility }
 const emptyFilters: ActivityFilters = { q: "", date_from: "", date_to: "", account_id: "", category_id: "", type: "", hidden: "false", reverted: "false" };
 
-export function useFinanceActivity(onPosted: () => Promise<void>) {
+export function useFinanceActivity() {
   const [filters, setFilters] = useState<ActivityFilters>(emptyFilters);
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<ActivityPage | null>(null);
@@ -52,7 +53,7 @@ export function useFinanceActivity(onPosted: () => Promise<void>) {
     const query = new URLSearchParams({ limit: "25", offset: String(offset), include_details: "true" });
     for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
     return fetch(`/api/finance/activity?${query}`).then(json<ActivityPage>)
-      .then(result => { if (sequence === historySequence.current) setPage(result); })
+      .then(result => { if (sequence === historySequence.current) { setPage(result); setLoadError(""); } })
       .catch(error => { if (sequence === historySequence.current) setLoadError(error instanceof Error ? error.message : "Could not load activity."); })
       .finally(() => { if (sequence === historySequence.current) setLoading(false); });
   }, [filters, offset]);
@@ -63,7 +64,7 @@ export function useFinanceActivity(onPosted: () => Promise<void>) {
   const loadTotals = useCallback(() => {
     const sequence = ++totalsSequence.current;
     return fetch(`/api/finance/activity/totals?month=${month}`).then(json<ActivityTotals>)
-      .then(result => { if (sequence === totalsSequence.current) setTotals(result); })
+      .then(result => { if (sequence === totalsSequence.current) { setTotals(result); setTotalsError(""); } })
       .catch(error => { if (sequence === totalsSequence.current) setTotalsError(error instanceof Error ? error.message : "Could not load totals."); });
   }, [month]);
   const refreshTotals = useCallback(() => {
@@ -76,7 +77,7 @@ export function useFinanceActivity(onPosted: () => Promise<void>) {
         fetch("/api/finance/classifications?archived=all&limit=100").then(json<ClassificationPage>),
       ]).then(([accountPage, classificationPage]) => {
       setAccounts(accountPage.accounts); setAccountTotal(accountPage.total);
-      setClassifications(classificationPage.classifications); setClassificationTotal(classificationPage.total);
+      setClassifications(classificationPage.classifications); setClassificationTotal(classificationPage.total); setOptionsError("");
       }).catch(error => { setOptionsError(error instanceof Error ? error.message : "Could not load categories and accounts."); });
   }, []);
   const refreshOptions = useCallback(() => { setOptionsError(""); return loadOptions(); }, [loadOptions]);
@@ -91,6 +92,8 @@ export function useFinanceActivity(onPosted: () => Promise<void>) {
     return () => { requests.current++; };
   }, [loadTotals]);
   useEffect(() => { void loadOptions(); }, [loadOptions]);
+  // Quiet reloads: current rows, totals and options stay on screen while the new ones arrive.
+  useOnFinanceChanged(() => { void loadHistory(); void loadTotals(); void loadOptions(); });
 
   async function ensureClassification(id: string) {
     if (classifications.some(row => row.id === id)) return true;
@@ -120,7 +123,7 @@ export function useFinanceActivity(onPosted: () => Promise<void>) {
     } catch (error) { setOptionsError(error instanceof Error ? error.message : "Could not load more options."); }
     finally { optionLoading.current = false; }
   }
-  async function save<T>(path: string, input: object, method: string, onSuccess: (result: T) => Promise<void>): Promise<T | null> {
+  async function save<T>(path: string, input: object, method: string, onSuccess: (result: T) => void): Promise<T | null> {
     if (saving.current) return null;
     saving.current = true; setBusy(true); setSaveError(""); setNotice("");
     const fingerprint = JSON.stringify({ path, input, method });
@@ -128,58 +131,51 @@ export function useFinanceActivity(onPosted: () => Promise<void>) {
     try {
       const result = await fetch(`/api/finance/${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, request_id: pending.current.requestId }) }).then(json<T>);
       pending.current = null;
-      window.dispatchEvent(new Event("finance-changed"));
-      await onSuccess(result);
+      notifyFinanceChanged();
+      onSuccess(result);
       return result;
     } catch (error) { setSaveError(error instanceof Error ? error.message : "Could not save. Try again."); return null; }
     finally { saving.current = false; setBusy(false); }
   }
   async function post(input: object) {
-    return save<PostedTransaction>("activity", input, "POST", async result => {
+    return save<PostedTransaction>("activity", input, "POST", result => {
       setNotice(`${result.warnings.includes("negative_balance") ? "Transaction saved. Negative balance: review this account." : "Transaction saved."}${result.warnings.includes("payment_account_shortfall") ? " Card debt exceeds the payment account’s free cash." : ""}${result.transaction.cashback_amount_cents ? ` Cashback pending: ${formatPHP(result.transaction.cashback_amount_cents)}.` : ""}${allocationWarningText(result)}`);
-      await Promise.all([refreshHistory(), refreshTotals(), refreshOptions(), onPosted()]);
     });
   }
   async function postMovement(path: "transfers" | "reconciliations" | "valuations", input: object) {
-    return save<PostedMovement>(`activity/${path}`, input, "POST", async result => {
+    return save<PostedMovement>(`activity/${path}`, input, "POST", result => {
       const balances = result.balances.map(balance => `${accounts.find(account => account.id === balance.account_id)?.name ?? "Account"}: ${formatPHP(balance.balance_cents)}`).join("; ");
       setNotice(`Saved. ${balances}.${result.warnings.includes("negative_balance") ? " Negative balance: review this account." : ""}${allocationWarningText(result)}`);
-      await Promise.all([refreshHistory(), refreshTotals(), refreshOptions(), onPosted()]);
     });
   }
   async function changeCashback(id: string, apply: boolean, input: object) {
-    return save<{ transaction: FinanceTransaction }>(`activity/${id}/cashback`, input, apply ? "POST" : "DELETE", async () => {
+    return save<{ transaction: FinanceTransaction }>(`activity/${id}/cashback`, input, apply ? "POST" : "DELETE", () => {
       setNotice(apply ? "Cashback applied on the credited date." : "Cashback returned to pending.");
-      await Promise.all([refreshHistory(), refreshTotals(), refreshOptions(), onPosted()]);
     });
   }
   async function postObligation(input: object) {
-    return save<PostedObligationMovement>("obligations/movements", input, "POST", async result => {
+    return save<PostedObligationMovement>("obligations/movements", input, "POST", result => {
       const balances = result.balances.map(balance => `${accounts.find(account => account.id === balance.account_id)?.name ?? "Account"}: ${formatPHP(balance.balance_cents)}`).join("; ");
       setNotice(`Recorded ${result.transaction.type}. ${balances}. Outstanding ${result.obligation.kind}: ${formatPHP(result.obligation.outstanding_cents)}.${result.warnings.includes("negative_balance") ? " Negative balance: review this account." : ""}${allocationWarningText(result)}`);
-      await Promise.all([refreshHistory(), refreshTotals(), refreshOptions(), onPosted()]);
     });
   }
   async function correct(id: string, action: "edit" | "hide" | "revert" | "refund", input: object) {
     const suffix = action === "revert" || action === "refund" ? `/${action}` : "";
-    return save<CorrectedActivity>(`activity/${id}${suffix}`, input, action === "edit" ? "PATCH" : action === "hide" ? "DELETE" : "POST", async result => {
+    return save<CorrectedActivity>(`activity/${id}${suffix}`, input, action === "edit" ? "PATCH" : action === "hide" ? "DELETE" : "POST", result => {
       const balances = result.balances.map(balance => `${accounts.find(account => account.id === balance.account_id)?.name ?? "Account"}: ${formatPHP(balance.balance_cents)}`).join("; ");
       const label = { edit: "Correction saved", hide: "Deleted from default Activity; financial effects retained", revert: "Activity reverted", refund: "Refund recorded" }[action];
       setNotice(`${label}. ${balances}.${result.obligation ? ` Outstanding ${result.obligation.kind}: ${formatPHP(result.obligation.outstanding_cents)}.` : ""}${result.warnings.includes("negative_balance") ? " Negative balance: review this account." : ""}${allocationWarningText(result)}`);
-      await Promise.all([refreshHistory(), refreshTotals(), refreshOptions(), onPosted()]);
     });
   }
   async function setNoteLinks(id: string, input: object) {
-    return save<{ transaction: FinanceTransaction; note_ids: string[]; balances: { account_id: string; balance_cents: number }[] }>(`activity/${id}/notes`, input, "PUT", async result => {
+    return save<{ transaction: FinanceTransaction; note_ids: string[]; balances: { account_id: string; balance_cents: number }[] }>(`activity/${id}/notes`, input, "PUT", result => {
       const balances = result.balances.map(balance => `${accounts.find(account => account.id === balance.account_id)?.name ?? "Account"}: ${formatPHP(balance.balance_cents)}`).join("; ");
       setNotice(`Note links saved. Notes and balances unchanged. ${balances}.`);
-      await refreshHistory();
     });
   }
   async function saveClassification(id: string | null, input: object) {
-    return save<{ classification: FinanceClassification }>(id ? `classifications/${id}` : "classifications", input, id ? "PATCH" : "POST", async () => {
+    return save<{ classification: FinanceClassification }>(id ? `classifications/${id}` : "classifications", input, id ? "PATCH" : "POST", () => {
       setNotice("Classification saved.");
-      await Promise.all([refreshOptions(), refreshHistory()]);
     });
   }
   const inspect = useCallback(async (id: string) => {

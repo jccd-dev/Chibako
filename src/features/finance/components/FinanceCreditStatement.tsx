@@ -8,13 +8,13 @@ import type { FinanceAccount } from "../types";
 import { formatHistoryDate, formatPHP } from "../presentation";
 import { useFinanceCreditCycles } from "../use-finance-credit-cycles";
 import { FinanceCreditPayment } from "./FinanceCreditPayment";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
-function CreditCycles({ account, onSaved }: { account: FinanceAccount; onSaved: () => void }) {
+function CreditCycles({ account }: { account: FinanceAccount }) {
   const { data, error, reload } = useFinanceCreditCycles(account.id);
   const [picked, setPicked] = useState<string | null>(null);
   if (error && !data) return <Alert><AlertDescription>{error} <Button type="button" variant="link" onClick={reload}>Retry</Button></AlertDescription></Alert>;
-  if (!data) return <LoadingStatus className="text-sm text-muted-foreground">Loading statements…</LoadingStatus>;
+  if (!data) return <LoadingSkeleton className="text-sm text-muted-foreground">Loading statements…</LoadingSkeleton>;
   const cycles = [...data.cycles].sort((a, b) => b.statement_date.localeCompare(a.statement_date));
   const oldestUnpaid = [...cycles].reverse().find(c => c.status === "closed" && c.remaining_due_cents > 0);
   const selected = cycles.find(c => c.statement_date === picked) ?? oldestUnpaid ?? cycles[0];
@@ -39,17 +39,17 @@ function CreditCycles({ account, onSaved }: { account: FinanceAccount; onSaved: 
       </li>)}
     </ul>
     {selected && <FinanceCreditPayment key={`${selected.statement_date}:${account.version}`} card={account} cycle={selected} olderUnpaidCents={olderUnpaid} includedThroughDate={includedThrough}
-      cash={data.accounts} rewards={data.rewards} onSaved={() => { reload(); onSaved(); }} />}
+      cash={data.accounts} rewards={data.rewards} />}
   </div>;
 }
 
-export function FinanceCreditStatement({ account, onSaved }: { account: FinanceAccount; onSaved: () => void }) {
+export function FinanceCreditStatement({ account }: { account: FinanceAccount }) {
   return <section aria-label="Credit card statement" className="flex flex-col gap-4 border-t border-border pt-4">
     <div>
       <h3 className="text-sm font-semibold">{account.statement_confirmed ? "Confirmed statement" : "Estimated statement"}</h3>
       <p className="text-sm text-muted-foreground">Remaining balance {formatPHP(account.remaining_due_cents ?? 0)}{account.remaining_minimum_cents !== null ? ` · Minimum remaining ${formatPHP(account.remaining_minimum_cents)}` : ""}</p>
       {account.statement_difference_cents !== null && <p className="text-sm text-muted-foreground">Bank balance minus estimate: {formatPHP(account.statement_difference_cents)}</p>}
     </div>
-    <CreditCycles account={account} onSaved={onSaved} />
+    <CreditCycles account={account} />
   </section>;
 }

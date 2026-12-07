@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Orb } from "@yogesharc/thinking-orbs";
 import { NoteLink } from "@/components/NoteLink";
 import type { NoteSummary } from "@/lib/notes";
 import type { FinanceAttentionItem } from "@/features/finance/overview-types";
@@ -12,6 +11,8 @@ import { CompactMoney } from "@/features/finance/components/CompactMoney";
 import { dateToNoteDate, noteDateToDate, type DatedNote } from "@/features/calendar/note-dates";
 import { isTask } from "@/features/calendar/task-folder";
 import { DatedNotesCalendar } from "@/features/calendar/components/DatedNotesCalendar";
+import { VaultOrb } from "@/features/home/components/VaultOrb";
+import { VAULT_ORB_STATES, type VaultOrbState } from "@/features/home/vault-orb-shapes";
 import { TaskDrawer } from "@/features/calendar/components/TaskDrawer";
 import { isDone, summarizeHome, type HomeContext } from "@/features/home/home-summary";
 import { Badge } from "@/components/ui/badge";
@@ -148,6 +149,8 @@ export function HomeDashboard({ notes, vault, finance, context }: {
   const [now, setNow] = useState<Date | null>(null);
   if (hydrated && now === null) setNow(new Date());
   const [drawer, setDrawer] = useState({ open: false, noteId: null as string | null, key: 0 });
+  // Temporary: lets you preview the orb states until real events drive them.
+  const [orbState, setOrbState] = useState<VaultOrbState>("idle");
   const openNote = (noteId: string | null) => setDrawer((d) => ({ open: true, noteId, key: d.key + 1 }));
 
   useEffect(() => {
@@ -185,7 +188,14 @@ export function HomeDashboard({ notes, vault, finance, context }: {
     <div className="mx-auto grid max-w-[1600px] min-w-0 gap-3 px-4 py-4 sm:px-6 md:grid-cols-2 xl:grid-cols-[20rem_minmax(0,1fr)_20rem]">
       <section aria-label="Today at a glance" className="flex min-w-0 flex-col gap-3 md:col-span-2 xl:col-span-1 xl:col-start-2 xl:row-start-1">
         <div className="flex flex-1 flex-col items-center justify-center gap-5 py-8 text-center">
-          <Orb state="reasoning" speed={0.65} dotSize={0.8} size={220} className="size-40 text-brand sm:size-52 xl:size-60" />
+          <VaultOrb state={orbState} className="size-40 sm:size-52 xl:size-60" />
+          <div role="group" aria-label="Preview orb state" className="flex flex-wrap justify-center gap-1">
+            {VAULT_ORB_STATES.map((s) => (
+              <Button key={s} size="xs" variant={s === orbState ? "secondary" : "ghost"} aria-pressed={s === orbState} onClick={() => setOrbState(s)} className="capitalize">
+                {s}
+              </Button>
+            ))}
+          </div>
           <div>
             <h1 className="font-heading text-3xl font-semibold tracking-tight">{greeting(now.getHours())}</h1>
             <p className="mt-1.5 text-sm text-muted-foreground">

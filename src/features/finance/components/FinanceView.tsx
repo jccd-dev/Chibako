@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { IconChevronDown } from "@tabler/icons-react";
 import { useFinanceAccounts } from "@/features/finance/use-finance-accounts";
@@ -24,32 +24,15 @@ import { FinanceOverviewDashboard } from "./FinanceOverviewDashboard";
 import type { FinanceAccount } from "@/features/finance/types";
 import { Button } from "@/components/ui/button";
 import { ADD_TRANSACTION_EVENT, isFinanceTab, type FinanceTab } from "@/features/finance/finance-tabs";
-import { FinanceMobileNav } from "./FinanceMobileNav";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { FINANCE_PAGE_CLASS, FinanceHeader, FinanceOverviewSkeleton } from "./FinanceShell";
 
 export function FinanceView({ initialTab }: { initialTab?: string }) {
   const router = useRouter();
   const finance = useFinanceAccounts();
-  const activity = useFinanceActivity(finance.refresh);
-  const reports = useFinanceReports(activity.notice);
-  const budget = useFinanceBudget(reports.refresh);
-  const refreshFinance = finance.refresh;
-  const refreshHistory = activity.refreshHistory;
-  const refreshTotals = activity.refreshTotals;
-  const refreshOptions = activity.refreshOptions;
-  const refreshReports = reports.refresh;
-  const refreshAfterPlan = useCallback(async () => {
-    await Promise.all([
-      refreshFinance(),
-      refreshHistory(),
-      refreshTotals(),
-      refreshReports(),
-    ]);
-  }, [refreshFinance, refreshHistory, refreshTotals, refreshReports]);
-  const planning = useFinancePlanning(activity.notice, refreshAfterPlan);
-  useEffect(() => {
-    window.dispatchEvent(new Event("finance-changed"));
-  }, [activity.notice, finance.notice, planning.notice]);
+  const activity = useFinanceActivity();
+  const reports = useFinanceReports();
+  const budget = useFinanceBudget();
+  const planning = useFinancePlanning();
   const [transactionOpen, setTransactionOpen] = useState(false);
   const [transactionId, setTransactionId] = useState<string | null>(null);
   useEffect(() => {
@@ -57,9 +40,6 @@ export function FinanceView({ initialTab }: { initialTab?: string }) {
     window.addEventListener(ADD_TRANSACTION_EVENT, openEntry);
     return () => window.removeEventListener(ADD_TRANSACTION_EVENT, openEntry);
   }, []);
-  useEffect(() => {
-    if (finance.notice) void refreshOptions();
-  }, [finance.notice, refreshOptions]);
   const [tab, setTab] = useState<FinanceTab>(
     isFinanceTab(initialTab) ? initialTab : "overview",
   );
@@ -97,18 +77,8 @@ export function FinanceView({ initialTab }: { initialTab?: string }) {
   }
 
   return (
-    // pb-28 keeps the last rows clear of the floating mobile bar.
-    <div className="mx-auto max-w-[1600px] px-4 pt-4 pb-28 sm:px-6 md:pb-4">
-      <header className="mb-4">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">
-            Finance
-          </h1>
-          <p className="mt-1.5 max-w-prose text-sm text-muted-foreground">
-            Your accounts and activity, in PHP. Cash and assets stay separate.
-          </p>
-        </div>
-      </header>
+    <div className={FINANCE_PAGE_CLASS}>
+      <FinanceHeader />
 
       <div className="text-xs/relaxed">
         {finance.notice && (
@@ -140,9 +110,7 @@ export function FinanceView({ initialTab }: { initialTab?: string }) {
         {tab === "overview" && (
           <div>
             {finance.loading && !finance.summary ? (
-              <LoadingStatus className="min-h-72 justify-center">
-                Loading balances…
-              </LoadingStatus>
+              <FinanceOverviewSkeleton />
             ) : (
               finance.summary && (
                 <>
@@ -227,7 +195,6 @@ export function FinanceView({ initialTab }: { initialTab?: string }) {
         )}
       </div>
 
-      <FinanceMobileNav tab={tab} onAdd={() => setTransactionOpen(true)} />
       <FinanceTransactionDetails
         key={transactionId ?? "closed"}
         activity={activity}

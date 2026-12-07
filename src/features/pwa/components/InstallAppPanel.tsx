@@ -25,7 +25,7 @@ export function InstallAppPanel() {
         {!installed && status === "prompting" && <LoadingStatus state="waiting">Continue in your browser’s installation prompt.</LoadingStatus>}
       </div>
       {!installed && canInstall && <div>
-        <Button className="min-h-11" onClick={() => void install()}>Install Chibako</Button>
+        <Button onClick={() => void install()}>Install Chibako</Button>
       </div>}
       {!installed && error && <Alert variant="destructive">
         <AlertDescription>{error}</AlertDescription>

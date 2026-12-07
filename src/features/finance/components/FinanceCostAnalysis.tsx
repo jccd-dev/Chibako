@@ -1,7 +1,7 @@
 "use client";
 
 import { CompactMoney } from "./CompactMoney";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 import { Pie, PieChart } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
@@ -87,7 +87,7 @@ export function FinanceCostAnalysis({
             )}
           </>
         ) : (
-          report ? <p className="text-xs text-muted-foreground">No positive category spending for these dates.</p> : <LoadingStatus className="text-xs">Loading category spending…</LoadingStatus>
+          report ? <p className="text-xs text-muted-foreground">No positive category spending for these dates.</p> : <LoadingSkeleton className="text-xs">Loading category spending…</LoadingSkeleton>
         )}
         {report && report.unbudgeted_cents !== 0 && (
           <p className="text-xs text-muted-foreground">Unbudgeted spending · <CompactMoney cents={report.unbudgeted_cents} className="tabular-nums" /></p>

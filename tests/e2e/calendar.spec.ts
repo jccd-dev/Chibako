@@ -266,6 +266,15 @@ test("Calendar sidebar resets folder, task and chip filters", async ({ page }) =
   const today = new Date().toLocaleDateString("en-CA");
   await createDatedNote(page, { title: `Reset ordinary ${suffix}`, date: today, folder: "Work" });
   await page.goto(`/app/calendar?date=${today}`);
+  // A filter change keeps the month being viewed.
+  const next = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 15).toLocaleDateString("en-CA");
+  await page.getByRole("button", { name: "Go to the Next Month" }).click();
+  await page.getByRole("button", { name: "Tasks only" }).click();
+  await expect(page).toHaveURL(`/app/calendar?date=${today}&tasks=1`);
+  await page.waitForLoadState("networkidle");
+  await expect(page.locator(`[data-note-date="${next}"]`)).toBeVisible();
+  await page.getByRole("button", { name: "Tasks only" }).click();
+  await page.getByRole("button", { name: "Go to the Previous Month" }).click();
   await page.getByLabel("Filter by folder").click();
   await page.getByRole("option", { name: "Work", exact: true }).click();
   await page.getByRole("button", { name: "Tasks only" }).click();

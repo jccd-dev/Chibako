@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { IconTip } from "@/components/IconTip";
 import { IconBookmark, IconCheck, IconChevron, IconEye, IconHome, IconPencil, IconPin, IconPlus, IconTrash, IconX } from "@/components/icons";
@@ -89,10 +90,10 @@ function PropTextEditor({ initial, onCommit, placeholder, type, ariaLabel }: {
   ariaLabel: string;
 }) {
   return (
-    <input
+    <Input
       type={type}
       defaultValue={initial}
-      className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+      className="min-w-0 flex-1 border-transparent bg-transparent shadow-none hover:bg-accent/50 focus-visible:border-border dark:bg-transparent"
       placeholder={placeholder}
       aria-label={ariaLabel}
       onBlur={(e) => onCommit(e.target.value)}
@@ -838,16 +839,17 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
   /** Collapsible "Properties" row shown above both editors. */
   function propsToggleJSX() {
     return (
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="sm"
         onClick={() => setPropsAndRemember(!showProps)}
         aria-expanded={showProps}
         aria-label={showProps ? "Hide properties" : "Show properties"}
-        className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground transition outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="mb-1 text-muted-foreground"
       >
-        <IconChevron size={12} className={cn("transition-transform", showProps && "rotate-90")} />
+        <IconChevron className={cn("transition-transform", showProps && "rotate-90")} />
         Properties{propKeys.length > 0 && ` (${propKeys.length})`}
-      </button>
+      </Button>
     );
   }
 
@@ -878,13 +880,13 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
             <div key={key} className="flex items-center gap-2 border-b border-border/60 py-1 last:border-0">
               <label className="w-24 shrink-0 truncate text-xs font-medium text-muted-foreground" title={`${key} · ${type}`}>{key}</label>
               {type === "checkbox" ? (
-                <input
-                  type="checkbox"
-                  checked={Boolean(value)}
-                  onChange={(e) => setPropCheck(key, e.target.checked)}
-                  aria-label={`Property ${key}`}
-                  className="size-4 cursor-pointer accent-[var(--primary)]"
-                />
+                <span className="flex h-9 flex-1 items-center px-3">
+                  <Checkbox
+                    checked={Boolean(value)}
+                    onCheckedChange={(checked) => setPropCheck(key, checked)}
+                    aria-label={`Property ${key}`}
+                  />
+                </span>
               ) : type === "select" && def?.options?.length ? (
                 <Select
                   items={{ "": "—", ...Object.fromEntries(selectChoices(def.options, text).map((o) => [o, o])) }}
@@ -892,9 +894,8 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
                   onValueChange={(v) => { if (v !== null) setPropText(key, v); }}
                 >
                   <SelectTrigger
-                    size="sm"
                     aria-label={`Property ${key}`}
-                    className="h-6! w-auto! min-w-32 gap-1.5 rounded-md border-transparent bg-transparent px-2! py-0! text-[13px] shadow-none! hover:bg-accent"
+                    className="min-w-32 flex-1 border-transparent bg-transparent shadow-none hover:bg-accent/50 focus-visible:border-border dark:bg-transparent"
                   >
                     <SelectValue />
                   </SelectTrigger>
@@ -915,22 +916,23 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
                 />
               )}
               <span className="w-14 shrink-0 text-right text-[10px] uppercase tracking-wide text-muted-foreground/70">{type}</span>
-              <button
-                type="button"
-                className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition hover:text-destructive hover:opacity-100"
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground hover:text-destructive"
                 onClick={() => removeProp(key)}
                 aria-label={`Remove property ${key}`}
               >
-                <IconX size={12} />
-              </button>
+                <IconX />
+              </Button>
             </div>
           );
         })}
         {addingProp ? (
           <div className="flex flex-wrap items-center gap-2 py-1">
-            <input
+            <Input
               autoFocus
-              className="w-24 shrink-0 rounded border border-border bg-transparent px-1.5 py-0.5 text-xs outline-none"
+              className="w-32 shrink-0"
               value={newPropKey}
               placeholder="name"
               aria-label="New property name"
@@ -950,9 +952,8 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
               onValueChange={(v) => { if (v !== null) setNewPropType(v as PropertyType); }}
             >
               <SelectTrigger
-                size="sm"
                 aria-label="New property type"
-                className="h-6! w-32! gap-1.5 rounded-md border-transparent bg-transparent px-2! py-0! text-xs shadow-none! hover:bg-accent"
+                className="w-32"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -961,8 +962,8 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
               </SelectContent>
             </Select>
             {newPropType === "select" && (
-              <input
-                className="min-w-0 flex-1 rounded border border-border bg-transparent px-1.5 py-0.5 text-xs outline-none"
+              <Input
+                className="min-w-0 flex-1"
                 value={newPropOptions}
                 placeholder="allowed values, comma separated"
                 aria-label="Allowed values"
@@ -970,40 +971,41 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
               />
             )}
             <Button
-              variant="ghost"
-              size="sm"
               onMouseDown={(e) => e.preventDefault()}
               onClick={addProp}
             >
               Add
             </Button>
-            <button
-              type="button"
-              className="rounded p-1 text-muted-foreground transition hover:text-foreground"
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground"
               onClick={cancelAddProp}
               aria-label="Cancel adding property"
             >
-              <IconX size={13} />
-            </button>
+              <IconX />
+            </Button>
           </div>
         ) : (
-          <button
-            type="button"
-            className="mt-1 flex items-center gap-1 text-xs font-medium text-muted-foreground transition hover:text-foreground"
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-1 text-muted-foreground"
             onClick={() => setAddingProp(true)}
           >
-            <IconPlus size={12} /> Add property
-          </button>
+            <IconPlus /> Add property
+          </Button>
         )}
       </div>
     ) : (
-      <button
-        type="button"
-        className="mb-3 flex items-center gap-1 text-xs font-medium text-muted-foreground transition hover:text-foreground"
+      <Button
+        variant="ghost"
+        size="sm"
+        className="mb-3 text-muted-foreground"
         onClick={() => setAddingProp(true)}
       >
-        <IconPlus size={12} /> Add property
-      </button>
+        <IconPlus /> Add property
+      </Button>
     );
   }
 
@@ -1085,6 +1087,14 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
                 );
               })}
             </nav>
+            {/* Zero-width slot: the status overlays the gap so the toolbar never shifts. */}
+            <span className="relative self-stretch">
+              {activityLabel && (
+                <LoadingStatus state={noteAction || opening || bmBusy ? "working" : "background"} size={16} className="absolute top-1/2 right-1 -translate-y-1/2 whitespace-nowrap bg-background pl-2 text-xs">
+                  <span className="sr-only sm:not-sr-only">{activityLabel}</span>
+                </LoadingStatus>
+              )}
+            </span>
             {/* Write/Read toggle — the other view modes live in the menu below */}
             <IconTip
               label={reading ? "Write" : "Read"}
@@ -1094,11 +1104,6 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
             >
               {reading ? <IconPencil size={16} /> : <IconEye size={16} />}
             </IconTip>
-            {activityLabel && (
-              <LoadingStatus state={noteAction || opening || bmBusy ? "working" : "background"} size={16} className="text-xs">
-                <span className="sr-only sm:not-sr-only">{activityLabel}</span>
-              </LoadingStatus>
-            )}
             {saveState === "error" && <span role="status" className="text-xs text-destructive">Save failed</span>}
             {/* Vertical-dot actions dropdown */}
             <DropdownMenu>

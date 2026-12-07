@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { IconArrowDownLeft, IconArrowUpRight } from "@tabler/icons-react";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,8 +9,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Field, FieldGroup, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from "@/components/ui/empty";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FinanceSection } from "./FinanceSection";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { FinanceActionDialog, financeDialogFooter } from "./FinanceActionDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { FinanceObligationCreate, createSheetText } from "./FinanceObligationCreate";
 import { FinanceObligationLog, FinanceObligationAddMore } from "./FinanceObligationLog";
@@ -18,9 +19,9 @@ import { FinanceObligationDetail, obligationStatus } from "./FinanceObligationDe
 import { MoneyInput } from "./MoneyInput";
 import { useFinanceObligations, type FinanceObligationsController } from "@/features/finance/use-finance-obligations";
 import type { FinanceActivityController } from "@/features/finance/use-finance-activity";
-import { financeDrawerFooter, financeSheet, flowTile, flowTone, formatPHP } from "@/features/finance/presentation";
+import { financeSheet, flowTile, flowTone, formatPHP } from "@/features/finance/presentation";
 import { cn } from "cn";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 // Debts are money that will leave you (out); receivables will come back (in).
 const kindGroups = [
@@ -28,20 +29,27 @@ const kindGroups = [
   { kind: "receivable", label: "Owed to you", direction: "in", Icon: IconArrowDownLeft },
 ] as const;
 const eyebrow = (kind: "debt" | "receivable") => kind === "debt" ? "Debt" : "Money owed to you";
-function sheetHeading(o: FinanceObligationsController): { eyebrow: string | null; title: string; description: string } {
+type Heading = { eyebrow: string | null; title: string; description: string };
+// The drawer only ever describes the record; payment, add-more and write-off texts belong to their dialogs.
+function sheetHeading(o: FinanceObligationsController): Heading {
   const e = o.editing;
   if (o.panel === "create") return { ...createSheetText[o.kind] };
   if (!e) return { eyebrow: null, title: "Obligation", description: "" };
-  const debt = e.kind === "debt";
-  if (o.panel === "payment") return { eyebrow: eyebrow(e.kind), title: debt ? "Log payment" : "Log collection",
-    description: debt ? `Record a payment for ${e.name} from one of your accounts. Debt payments never count as spending.` : `Record collected money for ${e.name}. This applies the amount to your selected account right away.` };
-  if (o.panel === "movement") return { eyebrow: eyebrow(e.kind), title: debt ? "Add more borrowing" : "Add more lending",
-    description: "Confirm the money that actually moved. Cash and principal are recorded together, outside income and spending." };
-  if (o.panel === "closure") return { eyebrow: eyebrow(e.kind), title: "Write off remaining principal",
-    description: "Explicit closure for principal you will not collect or repay. A write-off is recorded here, never as a payment." };
   return { eyebrow: eyebrow(e.kind), title: e.name, description: "Log payments, add more, or review every money movement." };
 }
-
+type DialogPanel = "payment" | "movement" | "closure";
+function dialogHeading(o: FinanceObligationsController, panel: DialogPanel | null): Heading | null {
+  const e = o.editing;
+  if (!e) return null;
+  const debt = e.kind === "debt";
+  if (panel === "payment") return { eyebrow: eyebrow(e.kind), title: debt ? "Log payment" : "Log collection",
+    description: debt ? `Record a payment for ${e.name} from one of your accounts. Debt payments never count as spending.` : `Record collected money for ${e.name}. This applies the amount to your selected account right away.` };
+  if (panel === "movement") return { eyebrow: eyebrow(e.kind), title: debt ? "Add more borrowing" : "Add more lending",
+    description: "Confirm the money that actually moved. Cash and principal are recorded together, outside income and spending." };
+  if (panel === "closure") return { eyebrow: eyebrow(e.kind), title: "Write off remaining principal",
+    description: "Explicit closure for principal you will not collect or repay. A write-off is recorded here, never as a payment." };
+  return null;
+}
 
 export function FinanceObligations({
   activity,
@@ -53,6 +61,10 @@ export function FinanceObligations({
   onFocusHandled?: () => void;
 }) {
   const obligations = useFinanceObligations(activity), router = useRouter(), page = obligations.page;
+  // Keep the last action's content while its dialog animates out.
+  const openAction = obligations.panel === "payment" || obligations.panel === "movement" || obligations.panel === "closure" ? obligations.panel : null;
+  const [lastAction, setLastAction] = useState<DialogPanel | null>(openAction);
+  if (openAction && openAction !== lastAction) setLastAction(openAction);
   const openFocusedObligation = useEffectEvent(async (focusId: string, page: typeof obligations.page) => {
     if (!page) return;
     const obligation = page.obligations.find((row) => row.id === focusId);
@@ -76,17 +88,19 @@ export function FinanceObligations({
     activity.applyFilters({ q: "", account_id: "", category_id: "", date_from: "", date_to: "", type: "", hidden: "all", reverted: "all", obligation_id: obligations.editing.id });
     obligations.close(); router.replace("/app/finance?tab=activity", { scroll: false });
   }
-  return <section id="finance-obligations" aria-label="Debts and receivables">
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>Debts and receivables</CardTitle>
-        <CardDescription className="max-sm:col-start-1 max-sm:row-start-2">Money you owe and owed to you, separate from cash and assets.</CardDescription>
-        <CardAction className="flex flex-wrap items-center justify-end gap-1 max-sm:col-start-1 max-sm:row-start-3">
-          <Button size="sm" variant="outline" onClick={() => obligations.openCreate("debt")}>I owe someone</Button>
-          <Button size="sm" onClick={() => obligations.openCreate("receivable")}>Someone owes me</Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+  return <>
+    <FinanceSection
+      id="finance-obligations"
+      title="Debts and receivables"
+      description="Money you owe and owed to you, separate from cash and assets."
+      status={page && `You owe ${formatPHP(page.debt_cents)} · Owed to you ${formatPHP(page.receivable_cents)}`}
+      actionClassName="flex flex-wrap items-center justify-end gap-1 max-sm:col-start-1 max-sm:row-start-3"
+      contentClassName="flex flex-col gap-3"
+      action={<>
+        <Button variant="outline" onClick={() => obligations.openCreate("debt")}>I owe someone</Button>
+        <Button onClick={() => obligations.openCreate("receivable")}>Someone owes me</Button>
+      </>}
+    >
         {page && <dl className="grid grid-cols-2 gap-3">
           {kindGroups.map(({ kind, label, direction }) => <div key={kind}>
             <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><span aria-hidden="true" className={cn("size-1.5 rounded-full", direction === "in" ? "bg-success" : "bg-destructive")} />{label}</dt>
@@ -100,7 +114,7 @@ export function FinanceObligations({
           <label className="flex min-h-7 items-center gap-2 text-xs"><Checkbox checked={obligations.archived} onCheckedChange={checked => obligations.setArchived(checked)} />View archived obligations</label>
         </div>
         {obligations.loadError ? <Alert><AlertDescription>{obligations.loadError}<Button variant="outline" onClick={() => void obligations.refresh()}>Retry obligations</Button></AlertDescription></Alert>
-          : obligations.loading ? <LoadingStatus className="py-3 text-sm text-muted-foreground">Loading obligations…</LoadingStatus>
+          : obligations.loading ? <LoadingSkeleton className="py-3 text-sm text-muted-foreground">Loading obligations…</LoadingSkeleton>
             : page?.obligations.length ? <div className="flex flex-col gap-4">{kindGroups.map(({ kind, label, direction, Icon }) => {
               const rows = page.obligations.filter(row => row.kind === kind);
               if (!rows.length) return null;
@@ -131,20 +145,22 @@ export function FinanceObligations({
               </Empty>}
         {obligations.page && obligations.page.total > 25 && <nav aria-label="Obligation pages" className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={!obligations.offset || obligations.loading} onClick={() => obligations.setOffset(Math.max(0, obligations.offset - 25))}>Previous obligations</Button><span className="text-sm">{obligations.offset + 1}-{Math.min(obligations.offset + 25, obligations.page.total)} of {obligations.page.total}</span><Button variant="outline" disabled={obligations.offset + 25 >= obligations.page.total || obligations.loading} onClick={() => obligations.setOffset(obligations.offset + 25)}>Next obligations</Button></nav>}
         <p className="text-xs text-muted-foreground">Borrowing, lending, principal payments and collections never count as income or spending.</p>
-      </CardContent>
-    </Card>
+    </FinanceSection>
     <Sheet open={obligations.panel !== null} onOpenChange={open => { if (!open && !obligations.busy) obligations.close(); }}><SheetContent className={financeSheet} showCloseButton={false}>
       {(() => { const heading = sheetHeading(obligations); return <SheetHeader className="border-b border-border p-4">
         {heading.eyebrow && <p className="text-xs font-medium text-muted-foreground">{heading.eyebrow}</p>}
         <SheetTitle>{heading.title}</SheetTitle><SheetDescription>{heading.description}</SheetDescription>
       </SheetHeader>; })()}
       {obligations.panel === "create" ? <FinanceObligationCreate obligations={obligations} activity={activity} />
-        : obligations.panel === "payment" ? <FinanceObligationLog o={obligations} activity={activity} />
-          : obligations.panel === "movement" ? <FinanceObligationAddMore o={obligations} activity={activity} />
-            : obligations.panel === "closure" && obligations.editing ? <ClosurePanel o={obligations} />
-              : <FinanceObligationDetail o={obligations} onInspectActivity={inspectActivity} />}
+        : <FinanceObligationDetail o={obligations} onInspectActivity={inspectActivity} />}
+      {(() => { const heading = dialogHeading(obligations, lastAction); return <FinanceActionDialog open={openAction !== null} onOpenChange={open => { if (!open) obligations.setPanel("definition"); }} busy={obligations.busy}
+        eyebrow={heading?.eyebrow} title={heading?.title ?? ""} description={heading?.description}>
+        {lastAction === "payment" ? <FinanceObligationLog o={obligations} activity={activity} />
+          : lastAction === "movement" ? <FinanceObligationAddMore o={obligations} activity={activity} />
+            : <ClosurePanel o={obligations} />}
+      </FinanceActionDialog>; })()}
     </SheetContent></Sheet>
-  </section>;
+  </>;
 }
 
 function ClosurePanel({ o }: { o: FinanceObligationsController }) {
@@ -155,7 +171,7 @@ function ClosurePanel({ o }: { o: FinanceObligationsController }) {
     event.preventDefault();
     o.reviewClose();
   }
-  return <div className="flex flex-1 flex-col gap-6 p-4 pb-0 sm:p-6 sm:pb-0">
+  return <div className="flex flex-col">
     <form onSubmit={submit} noValidate className="flex flex-1 flex-col gap-6">
       <FieldGroup className="gap-6">
         <Field data-invalid={!!o.errors.amount}><FieldLabel htmlFor="closure-amount">Amount to write off (PHP)</FieldLabel><MoneyInput id="closure-amount" inputMode="decimal" className="tabular-nums" value={o.amount} disabled={disabled} onValueChange={value => o.setAmount(value)} {...invalid("amount")} /><FieldDescription>Must equal the current remaining principal, <span className="tabular-nums">{formatPHP(editing?.outstanding_cents ?? 0)}</span>. A write-off is not a payment.</FieldDescription><FieldError id="closure-error-amount">{o.errors.amount}</FieldError></Field>
@@ -164,7 +180,7 @@ function ClosurePanel({ o }: { o: FinanceObligationsController }) {
       <p className="text-sm text-muted-foreground">Closing affects no cash balance and no income or spending reports. Amounts already paid and already written off stay distinct from each other. Use Record payment for money that actually moves.</p>
       {o.saveError && <Alert><AlertDescription>{o.saveError} Your entries are kept. Retry safely, or close and reopen to refresh a stale version.</AlertDescription></Alert>}
       {o.errors.form && <Alert><AlertDescription>{o.errors.form}</AlertDescription></Alert>}
-      <div className={financeDrawerFooter}><Button type="button" variant="outline" disabled={disabled} onClick={() => o.setPanel("definition")}>Back to obligation</Button><Button loading={o.busy} type="submit" disabled={disabled}>{o.busy ? "Saving…" : "Review write-off"}</Button></div>
+      <div className={financeDialogFooter}><Button type="button" variant="outline" disabled={disabled} onClick={() => o.setPanel("definition")}>Cancel</Button><Button loading={o.busy} type="submit" disabled={disabled}>{o.busy ? "Saving…" : "Review write-off"}</Button></div>
     </form>
     <ConfirmDialog open={o.closureReview !== null} onOpenChange={open => { if (!open) o.setClosureReview(null); }}
       title="Write off this remaining principal?"

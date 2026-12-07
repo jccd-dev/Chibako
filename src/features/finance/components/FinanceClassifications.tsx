@@ -221,7 +221,7 @@ export function FinanceClassifications({
             inside their parent category.
           </CardDescription>
           <CardAction className="max-sm:col-start-1 max-sm:row-start-3">
-            <Button size="sm" onClick={model.openCreateCategory}>
+            <Button onClick={model.openCreateCategory}>
               Add category
             </Button>
           </CardAction>
@@ -333,7 +333,7 @@ export function FinanceClassifications({
             Use tags to add context across income and expenses.
           </CardDescription>
           <CardAction className="max-sm:col-start-1 max-sm:row-start-3">
-            <Button size="sm" variant="outline" onClick={model.openCreateTag}>
+            <Button variant="outline" onClick={model.openCreateTag}>
               Add tag
             </Button>
           </CardAction>

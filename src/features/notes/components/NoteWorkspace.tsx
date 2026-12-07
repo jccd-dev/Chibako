@@ -3,7 +3,8 @@
 import { createContext, useContext, useLayoutEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { Note } from "@/lib/notes";
 import { NoteClient, type ViewMode } from "@/features/notes/components/NoteClient";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface NoteRouteData {
   initial: Note | null;
@@ -59,5 +60,15 @@ export function NoteRouteLoading() {
     setOpening(true);
     return () => setOpening(false);
   }, [setOpening]);
-  return hasDocument ? null : <LoadingStatus size={96} className="h-full flex-col justify-center p-6">Opening note…</LoadingStatus>;
+  return hasDocument ? null : (
+    <LoadingSkeleton className="mx-auto max-w-[88ch] gap-3 px-6 pt-14" shape={<>
+      <Skeleton className="h-9 w-1/2" />
+      <Skeleton className="mt-4 h-4 w-full" />
+      <Skeleton className="h-4 w-full" />
+      <Skeleton className="h-4 w-4/5" />
+      <Skeleton className="h-4 w-3/5" />
+    </>}>
+      Opening note…
+    </LoadingSkeleton>
+  );
 }

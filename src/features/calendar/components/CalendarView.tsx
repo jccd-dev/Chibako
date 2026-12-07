@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton, LoadingStatus } from "@/components/LoadingStatus";
 import { useHydrated } from "@/lib/use-hydrated";
 import { toast } from "sonner";
 import type { NoteProperties } from "@/lib/markdown";
@@ -58,6 +58,16 @@ export function CalendarView({
   );
   const folders = useMemo(() => folderChoices([...vaultFolders, ...allNotes.map((note) => note.folder), folder]), [vaultFolders, allNotes, folder]);
   const [chosenDate, setSelected] = useState<string | null>(() => isNoteDate(requestedDate) ? requestedDate : null);
+  // Synced in place, not by remounting on a page key, so the viewed month survives a filter change.
+  const requested = JSON.stringify([requestedFolder, requestedTasksOnly, requestedChoices]);
+  const [previousRequested, setPreviousRequested] = useState(requested);
+  if (previousRequested !== requested) {
+    setPreviousRequested(requested);
+    setFolder(requestedFolder);
+    setTasksOnly(requestedTasksOnly);
+    setChoices(requestedChoices);
+    setSelected(isNoteDate(requestedDate) ? requestedDate : null);
+  }
   const [drawer, setDrawer] = useState({ open: false, noteId: null as string | null, key: 0 });
   const openTask = (noteId: string | null) => setDrawer((d) => ({ open: true, noteId, key: d.key + 1 }));
   const hydrated = useHydrated();
@@ -183,10 +193,10 @@ export function CalendarView({
         <ChoiceFilter label="Priority" options={priorityOptions} value={choices.priority} onChange={(next) => selectFilter("priority", next)} />
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-1 content-start overflow-y-auto lg:grid-cols-[20rem_minmax(0,1fr)] lg:content-stretch lg:overflow-hidden">
-        <section className="order-2 flex min-h-0 flex-col border-border lg:order-1 lg:border-r">
+        <section className="order-2 flex flex-col border-border lg:order-1 lg:min-h-0 lg:border-r">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div>
-              <h2 className="text-sm font-semibold">{selected ? heading : <LoadingStatus>Loading today…</LoadingStatus>}</h2>
+              {selected ? <h2 className="text-sm font-semibold">{heading}</h2> : <LoadingSkeleton rows={1} className="w-32 py-0.5">Loading today…</LoadingSkeleton>}
               <p className="text-xs text-muted-foreground">{selectedNotes.length} Note{selectedNotes.length === 1 ? "" : "s"}</p>
             </div>
             <Button size="icon" disabled={!selected} onClick={() => openTask(null)} aria-label="Add note or task" title="Add note or task">
@@ -224,7 +234,7 @@ export function CalendarView({
             )}
           </div>
         </section>
-        <section className="order-1 flex min-h-0 p-3 sm:p-6 lg:order-2 lg:overflow-y-auto">
+        <section className="order-1 flex p-3 sm:p-6 lg:order-2 lg:min-h-0 lg:overflow-y-auto">
           {selected && <DatedNotesCalendar notes={notes} selected={selected} onSelect={selectDate} onOpenNote={openTask} onReschedule={(id, range) => void reschedule(id, range)} onDuplicate={(id, range) => void duplicate(id, range)} />}
         </section>
       </div>

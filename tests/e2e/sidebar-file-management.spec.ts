@@ -265,8 +265,8 @@ test("cmd-click multi-select purges several trashed files at once", async ({ pag
 
   await page.goto("/app/note");
   await page.getByRole("button", { name: "Trash", exact: true }).click();
-  await page.getByTitle(titles[0]).click();
-  await page.getByTitle(titles[1]).click({ modifiers: ["Meta"] });
+  await page.getByText(titles[0], { exact: true }).click();
+  await page.getByText(titles[1], { exact: true }).click({ modifiers: ["Meta"] });
   await expect(page.getByRole("button", { name: "Clear selection" }).locator("..")).toContainText("2");
 
   await page.getByRole("button", { name: "Delete forever", exact: true }).click();

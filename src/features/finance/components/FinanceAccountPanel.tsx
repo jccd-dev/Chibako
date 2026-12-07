@@ -182,7 +182,7 @@ export function FinanceAccountPanel({
               onHistory={() => onHistory(account.id)}
               onInspect={onInspectTransaction}
             />
-            {credit && current && !current.archived && <FinanceCreditStatement key={`${current.id}:${current.version}`} account={current} onSaved={adjustment.refresh} />}
+            {credit && current && !current.archived && <FinanceCreditStatement key={`${current.id}:${current.version}`} account={current} />}
             <div className={financeDrawerFooter}>
               <Button variant="outline" onClick={onClose}>
                 Close
