@@ -39,7 +39,7 @@ export function MonthPicker({ selected, min, max, onMonthSelect, yearLabel, clas
           aria-label="Previous year"
           disabled={year <= (min?.getFullYear() ?? MIN_YEAR)}
           onClick={() => setYear(current => current - 1)}
-          className={cn(buttonVariants({ variant: "ghost" }), "size-8 p-0 text-muted-foreground aria-disabled:opacity-50")}
+          className={cn(buttonVariants({ variant: "ghost" }), "size-9 p-0 text-muted-foreground aria-disabled:opacity-50")}
         >
           <IconChevronLeft aria-hidden="true" />
         </button>
@@ -49,7 +49,7 @@ export function MonthPicker({ selected, min, max, onMonthSelect, yearLabel, clas
           aria-label="Next year"
           disabled={year >= (max?.getFullYear() ?? MAX_YEAR)}
           onClick={() => setYear(current => current + 1)}
-          className={cn(buttonVariants({ variant: "ghost" }), "size-8 p-0 text-muted-foreground aria-disabled:opacity-50")}
+          className={cn(buttonVariants({ variant: "ghost" }), "size-9 p-0 text-muted-foreground aria-disabled:opacity-50")}
         >
           <IconChevronRight aria-hidden="true" />
         </button>

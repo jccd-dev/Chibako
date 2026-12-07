@@ -262,7 +262,7 @@ export function DatedNotesCalendar({ notes, selected, selectedEnd, onSelect, onO
   return (
     <div ref={rootRef} className="relative flex h-full w-full min-h-0">
       {/* Sits beside the next-month arrow. */}
-      <Button variant="outline" size="sm" onClick={goToToday} className="absolute top-0.5 right-11 z-10">Today</Button>
+      <Button variant="outline" onClick={goToToday} className="absolute top-0.5 right-11 z-10">Today</Button>
       {calendar}
     </div>
   );

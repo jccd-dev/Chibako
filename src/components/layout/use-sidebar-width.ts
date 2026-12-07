@@ -6,13 +6,15 @@ import { useHydrated } from "@/lib/use-hydrated";
 const STORAGE_KEY = "chibako_sidebar_width";
 /** The original fixed width (17.75rem) is both the default and the floor. */
 export const SIDEBAR_MIN_WIDTH = 284;
+/** Past this the content column gets too narrow for Finance and Notes at common laptop widths. */
+export const SIDEBAR_MAX_WIDTH = 480;
 const KEY_STEP = 16;
 
 export function clampSidebarWidth(width: number, viewport: number) {
-  return Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(width, viewport / 2)));
+  return Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(width, viewport / 2, SIDEBAR_MAX_WIDTH)));
 }
 
-/** Desktop sidebar width with a drag/keyboard separator; never wider than half the window. */
+/** Desktop sidebar width with a drag/keyboard separator; never wider than half the window or the cap. */
 export function useSidebarWidth() {
   const [width, setWidth] = useState(SIDEBAR_MIN_WIDTH);
   const [resizing, setResizing] = useState(false);
@@ -32,7 +34,7 @@ export function useSidebarWidth() {
     try { localStorage.setItem(STORAGE_KEY, String(value)); } catch {}
   }
 
-  const maxWidth = hydrated ? Math.max(SIDEBAR_MIN_WIDTH, Math.round(innerWidth / 2)) : width;
+  const maxWidth = hydrated ? clampSidebarWidth(Infinity, innerWidth) : width;
   const shown = Math.min(width, maxWidth);
   const separatorProps = {
     role: "separator",

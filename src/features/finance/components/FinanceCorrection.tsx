@@ -23,7 +23,7 @@ import type { FinanceTransaction } from "@/features/finance/activity-types";
 import type { FinanceActivityController } from "@/features/finance/use-finance-activity";
 import { useFinanceCorrection } from "@/features/finance/use-finance-correction";
 import { formatPHP } from "@/features/finance/presentation";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 import { FinanceAccountChoice } from "./FinanceAccountChoice";
 import { FinanceCashbackAction } from "./FinanceCashbackAction";
@@ -353,7 +353,7 @@ export function FinanceCorrection({
             </Alert>
           )}
           {!!record.fee_transaction_id && !edit.fee && !edit.feeError && (
-            <LoadingStatus>Loading linked fee…</LoadingStatus>
+            <LoadingSkeleton>Loading linked fee…</LoadingSkeleton>
           )}
           {Object.keys(edit.errors).length > 0 && (
             <Alert>

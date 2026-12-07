@@ -20,7 +20,7 @@ import { useFinanceObligations, type FinanceObligationsController } from "@/feat
 import type { FinanceActivityController } from "@/features/finance/use-finance-activity";
 import { financeDrawerFooter, financeSheet, flowTile, flowTone, formatPHP } from "@/features/finance/presentation";
 import { cn } from "cn";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 // Debts are money that will leave you (out); receivables will come back (in).
 const kindGroups = [
@@ -82,8 +82,8 @@ export function FinanceObligations({
         <CardTitle>Debts and receivables</CardTitle>
         <CardDescription className="max-sm:col-start-1 max-sm:row-start-2">Money you owe and owed to you, separate from cash and assets.</CardDescription>
         <CardAction className="flex flex-wrap items-center justify-end gap-1 max-sm:col-start-1 max-sm:row-start-3">
-          <Button size="sm" variant="outline" onClick={() => obligations.openCreate("debt")}>I owe someone</Button>
-          <Button size="sm" onClick={() => obligations.openCreate("receivable")}>Someone owes me</Button>
+          <Button variant="outline" onClick={() => obligations.openCreate("debt")}>I owe someone</Button>
+          <Button onClick={() => obligations.openCreate("receivable")}>Someone owes me</Button>
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -100,7 +100,7 @@ export function FinanceObligations({
           <label className="flex min-h-7 items-center gap-2 text-xs"><Checkbox checked={obligations.archived} onCheckedChange={checked => obligations.setArchived(checked)} />View archived obligations</label>
         </div>
         {obligations.loadError ? <Alert><AlertDescription>{obligations.loadError}<Button variant="outline" onClick={() => void obligations.refresh()}>Retry obligations</Button></AlertDescription></Alert>
-          : obligations.loading ? <LoadingStatus className="py-3 text-sm text-muted-foreground">Loading obligations…</LoadingStatus>
+          : obligations.loading ? <LoadingSkeleton className="py-3 text-sm text-muted-foreground">Loading obligations…</LoadingSkeleton>
             : page?.obligations.length ? <div className="flex flex-col gap-4">{kindGroups.map(({ kind, label, direction, Icon }) => {
               const rows = page.obligations.filter(row => row.kind === kind);
               if (!rows.length) return null;

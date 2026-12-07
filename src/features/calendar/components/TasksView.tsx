@@ -110,7 +110,7 @@ export function TasksView({ initialNotes, vaultFolders, statusOptions, priorityO
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <FolderPicker aria-label="Filter by folder" folders={folders} value={folder} emptyLabel="All folders" onChange={selectFolder} />
-          <Button size="sm" onClick={() => openNote(null)}>
+          <Button onClick={() => openNote(null)}>
             <IconPlus data-icon="inline-start" />New task
           </Button>
         </div>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton, LoadingStatus } from "@/components/LoadingStatus";
 import { useHydrated } from "@/lib/use-hydrated";
 import { toast } from "sonner";
 import type { NoteProperties } from "@/lib/markdown";
@@ -186,7 +186,7 @@ export function CalendarView({
         <section className="order-2 flex min-h-0 flex-col border-border lg:order-1 lg:border-r">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div>
-              <h2 className="text-sm font-semibold">{selected ? heading : <LoadingStatus>Loading today…</LoadingStatus>}</h2>
+              {selected ? <h2 className="text-sm font-semibold">{heading}</h2> : <LoadingSkeleton rows={1} className="w-32 py-0.5">Loading today…</LoadingSkeleton>}
               <p className="text-xs text-muted-foreground">{selectedNotes.length} Note{selectedNotes.length === 1 ? "" : "s"}</p>
             </div>
             <Button size="icon" disabled={!selected} onClick={() => openTask(null)} aria-label="Add note or task" title="Add note or task">

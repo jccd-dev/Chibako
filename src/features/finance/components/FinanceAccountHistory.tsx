@@ -7,7 +7,7 @@ import type { ActivityPage } from "../activity-types";
 import { financeJson } from "../client-json";
 import { formatPHP, formatHistoryDate } from "../presentation";
 import { FinanceTransactionRow } from "./FinanceTransactionRow";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 const labels = {
   income: "Income",
@@ -80,9 +80,9 @@ export function FinanceAccountHistory({
           </AlertDescription>
         </Alert>
       ) : !visiblePage ? (
-        <LoadingStatus className="text-sm text-muted-foreground">
+        <LoadingSkeleton className="text-sm text-muted-foreground">
           Loading history…
-        </LoadingStatus>
+        </LoadingSkeleton>
       ) : !visiblePage.transactions.length ? (
         <p className="text-sm text-muted-foreground">
           No recorded activity. The opening balance is shown above.

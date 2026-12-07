@@ -1,6 +1,6 @@
 "use client";
 
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Editor, EditorContent, Extension, useEditor } from "@tiptap/react";
@@ -287,7 +287,7 @@ export function RichTextEditor({
   return (
     <div className="md wt-editor relative" onKeyDown={handleRootKeyDown}>
       <div className="relative px-0.5 pt-1 pb-10" onClick={handleClick}>
-        {!editor && <LoadingStatus className="py-4">Loading editor…</LoadingStatus>}
+        {!editor && <LoadingSkeleton rows={4} className="py-4">Loading editor…</LoadingSkeleton>}
         <EditorContent editor={editor} />
       </div>
 

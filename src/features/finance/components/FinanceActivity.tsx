@@ -42,7 +42,7 @@ import { MoneyInput } from "./MoneyInput";
 import { useFinanceEntry } from "@/features/finance/use-finance-entry";
 import type { FinanceActivityController } from "@/features/finance/use-finance-activity";
 import { financeDrawerFooter, financeSheet, formatPHP, formatHistoryDate } from "@/features/finance/presentation";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 const activityLabel = (type: FinanceTransaction["type"]) =>
   ({
@@ -123,9 +123,9 @@ export function FinanceMonthlyTotals({
           </div>
         </dl>
       ) : (
-        <LoadingStatus className="py-5 text-sm text-muted-foreground">
+        <LoadingSkeleton className="py-5 text-sm text-muted-foreground">
           Loading monthly totals…
-        </LoadingStatus>
+        </LoadingSkeleton>
       )}
       <p className="mt-3 text-sm text-muted-foreground">
         By the calendar day money moved. Refunds reduce spending on their refund
@@ -173,9 +173,9 @@ export function FinanceActivityList({
               </AlertDescription>
             </Alert>
           ) : activity.loading ? (
-            <LoadingStatus className="py-6 text-sm text-muted-foreground">
+            <LoadingSkeleton className="py-6 text-sm text-muted-foreground">
               Loading history…
-            </LoadingStatus>
+            </LoadingSkeleton>
           ) : activity.page?.transactions.length ? (
             <FinanceTransactionDays
               rows={activity.page.transactions}
@@ -538,7 +538,7 @@ export function FinanceTransactionDetails({
             )}
             </>
           ) : (
-            <LoadingStatus>Loading transaction…</LoadingStatus>
+            <LoadingSkeleton>Loading transaction…</LoadingSkeleton>
           )}
           {selected && <FinanceOptionStatus activity={activity} />}
           {selected && (
@@ -709,13 +709,13 @@ export function FinanceTransactionEntry({
                 disabled={activity.busy}
                 className="w-full"
               >
-                <ToggleGroupItem value="expense" className="min-h-11 flex-1">
+                <ToggleGroupItem value="expense" className="flex-1">
                   Expense
                 </ToggleGroupItem>
-                <ToggleGroupItem value="income" className="min-h-11 flex-1">
+                <ToggleGroupItem value="income" className="flex-1">
                   Income
                 </ToggleGroupItem>
-                <ToggleGroupItem value="transfer" className="min-h-11 flex-1">
+                <ToggleGroupItem value="transfer" className="flex-1">
                   Transfer
                 </ToggleGroupItem>
               </ToggleGroup>

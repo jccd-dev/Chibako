@@ -10,8 +10,8 @@ import type { NoteSummary } from "@/lib/notes";
 import { readTabs } from "@/features/notes/note-tabs-state";
 import { useRevealActiveNote } from "./use-reveal-active-note";
 import { useTreeFilter } from "./use-tree-filter";
-import { useSidebarWidth } from "./use-sidebar-width";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { SIDEBAR_MAX_WIDTH, useSidebarWidth } from "./use-sidebar-width";
+import { LoadingSkeleton, LoadingStatus } from "@/components/LoadingStatus";
 import { folderQualifier } from "@/features/notes/search-query";
 import { openCommandPalette } from "./CommandPalette";
 import { noteTreeCache } from "@/features/notes/note-tree-cache";
@@ -28,7 +28,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Tip } from "@/components/IconTip";
 import { NoteLink } from "@/components/NoteLink";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { railItemClass } from "@/components/layout/rail-item";
 import { Input } from "@/components/ui/input";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -62,6 +63,8 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
   const onFinance = pathname === "/app/finance";
   const onHome = pathname === "/app";
   const onNotePage = pathname === "/app/note" || pathname.startsWith("/app/note/");
+  // Only Notes gets a wider tree; Finance and the other pages keep their content width.
+  const resizable = onNotePage && !collapsed;
 
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [folders, setFolders] = useState<string[]>([]);
@@ -498,17 +501,17 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
           value={filter}
           onChange={e => changeFilter(e.target.value)}
           onKeyDown={e => { if (e.key === "Escape" && filter) { e.preventDefault(); changeFilter(""); } }}
-          className="border-transparent bg-muted/50 pr-8 text-xs shadow-none focus-visible:border-border"
+          className="border-transparent bg-muted/50 pr-8 shadow-none focus-visible:border-border"
         />
         {filter && (
-          <button type="button" aria-label="Clear filter" onClick={() => changeFilter("")}
-            className="absolute right-2 text-muted-foreground hover:text-foreground">
-            <IconX size={13} />
-          </button>
+          <Button variant="ghost" size="icon-sm" aria-label="Clear filter" onClick={() => changeFilter("")}
+            className="absolute right-0.5 text-muted-foreground">
+            <IconX />
+          </Button>
         )}
       </div>
       <nav aria-label="Files and folders" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-3">
-        {loading && <LoadingStatus className="px-2 py-3 text-xs">Loading files…</LoadingStatus>}
+        {loading && <LoadingSkeleton rows={6} className="px-2 py-3">Loading files…</LoadingSkeleton>}
         {filterView?.busy && <LoadingStatus state="searching" className="px-2 py-3 text-xs">Searching files…</LoadingStatus>}
         {filterView?.error && <p role="alert" className="px-2 py-3 text-xs text-destructive">{filterView.error}</p>}
         {!filterView && bookmarks.length > 0 && (
@@ -517,7 +520,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
             {flatBookmarks.map(bookmarkRow)}
             {bookmarkGroups.map(([group, items]) => (
               <div key={group} className="ml-3 border-l border-border pl-1">
-                <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{group}</div>
+                <div className="px-2 py-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{group}</div>
                 {items.map(bookmarkRow)}
               </div>
             ))}
@@ -540,7 +543,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
       </nav>
       {selected.size > 0 && (
         <div className="flex items-center gap-1 border-t border-border px-2 py-1.5">
-          <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{selected.size} selected</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{selected.size} selected</span>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setBulkMoveParent(selectedFolder ?? ""); setBulkMoveOpen(true); }}>Move</Button>
           <Button variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => setBulkDeleteOpen(true)}>Delete</Button>
           <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={clearSelection}><IconX /></Button>
@@ -554,14 +557,14 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
     <div className="flex min-h-0 flex-1 flex-col">
       {selected.size > 0 && (
         <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
-          <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{selected.size}</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{selected.size}</span>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk({ action: "restore", ids: [...selected] }, "Could not restore files.", false)}>Restore</Button>
           <Button variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => setBulkPurgeOpen(true)}>Delete forever</Button>
           <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={clearSelection}><IconX /></Button>
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-        {loading ? <LoadingStatus className="px-3 py-6">Loading trash…</LoadingStatus> : trash.length === 0 ? (
+        {loading ? <LoadingSkeleton rows={4} className="px-3 py-6">Loading trash…</LoadingSkeleton> : trash.length === 0 ? (
           <div className="px-3 py-6 text-center text-xs text-muted-foreground">Trash is empty.</div>
         ) : trash.map(n => (
           <div key={n.id} onClick={e => { if (multiSelect(e)) toggleSelected(n.id); else setSelected(new Set([n.id])); }}
@@ -595,7 +598,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
       </Button>
     </div>
     <nav aria-label="Finance views" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-3">
-      <div className="px-2 py-1 text-[11px] font-semibold tracking-wider text-muted-foreground">Finance</div>
+      <div className="px-2 py-1 text-xs font-semibold tracking-wider text-muted-foreground">Finance</div>
       {financeTabs.map((value) => {
         const Icon = financeTabIcons[value];
         const active = financeTab === value;
@@ -650,10 +653,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
         <Link
           href="/app"
           aria-label="Home"
-          className={cn(
-            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-            pathname === "/app" && "bg-accent text-foreground"
-          )}
+          className={railItemClass(pathname === "/app")}
         >
           <IconHome size={16} />
         </Link>
@@ -663,10 +663,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
         <button
           type="button"
           aria-label="Files"
-          className={cn(
-            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-            onNotePage && fileView === "files" && "bg-accent text-foreground"
-          )}
+          className={railItemClass(onNotePage && fileView === "files")}
           onClick={() => {
             setFileView("files");
             clearSelection();
@@ -681,7 +678,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
         <button
           type="button"
           aria-label="Search notes"
-          className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          className={railItemClass()}
           onClick={activateSearch}
         >
           <IconSearch size={16} />
@@ -691,10 +688,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
         <button
           type="button"
           aria-label="Trash"
-          className={cn(
-            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-            !onFinance && fileView === "trash" && !collapsed && "bg-accent text-foreground"
-          )}
+          className={railItemClass(!onFinance && fileView === "trash" && !collapsed)}
           onClick={() => {
             setFileView("trash");
             clearSelection();
@@ -709,10 +703,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
         <Link
           href="/app/graph"
           aria-label="Graph"
-          className={cn(
-            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-            pathname === "/app/graph" && "bg-accent text-foreground"
-          )}
+          className={railItemClass(pathname === "/app/graph")}
         >
           <IconGraph size={16} />
         </Link>
@@ -721,10 +712,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
         <Link
           href="/app/calendar"
           aria-label="Calendar"
-          className={cn(
-            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-            pathname === "/app/calendar" && "bg-accent text-foreground"
-          )}
+          className={railItemClass(pathname === "/app/calendar")}
         >
           <IconCalendarMonth size={16} />
         </Link>
@@ -733,10 +721,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
         <Link
           href="/app/tasks"
           aria-label="Tasks"
-          className={cn(
-            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-            pathname === "/app/tasks" && "bg-accent text-foreground"
-          )}
+          className={railItemClass(pathname === "/app/tasks")}
         >
           <IconChecklist size={16} />
         </Link>
@@ -746,10 +731,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
           href="/app/finance"
           aria-label="Finance"
           aria-current={pathname === "/app/finance" ? "page" : undefined}
-          className={cn(
-            "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-            pathname === "/app/finance" && "bg-accent text-foreground"
-          )}
+          className={railItemClass(pathname === "/app/finance")}
         >
           <IconWallet size={16} />
         </Link>
@@ -759,7 +741,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
           <button
             type="button"
             aria-label="Add transaction"
-            className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground transition-transform duration-150 ease-out hover:bg-primary/90 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none"
+            className={cn(buttonVariants({ size: "icon-sm" }), "[&_svg:not([class*='size-'])]:size-4")}
             onClick={addTransaction}
           >
             <IconPlus size={16} aria-hidden="true" />
@@ -772,10 +754,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
           <Link
             href="/app/agent"
             aria-label="Agent access"
-            className={cn(
-              "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-              pathname === "/app/agent" && "bg-accent text-foreground"
-            )}
+            className={railItemClass(pathname === "/app/agent")}
           >
             <IconBot size={16} />
           </Link>
@@ -799,16 +778,16 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
       <aside
         id="file-sidebar"
         aria-label="Sidebar"
-        style={collapsed ? undefined : { width: `min(${sidebarWidth.width}px, 50vw)` }}
+        style={resizable ? { width: `min(${sidebarWidth.width}px, 50vw, ${SIDEBAR_MAX_WIDTH}px)` } : undefined}
         className={cn(
           "relative flex shrink-0 border-r border-border bg-sidebar",
           !sidebarWidth.resizing && "transition-[width] duration-150 ease-out motion-reduce:transition-none",
-          collapsed && "w-11"
+          collapsed ? "w-11" : !resizable && "w-71"
         )}
       >
         {activityRail}
         {!collapsed && filePanel}
-        {!collapsed && (
+        {resizable && (
           <div
             {...sidebarWidth.separatorProps}
             className={cn(

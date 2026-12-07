@@ -1,5 +1,14 @@
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function Loading() {
-  return <LoadingStatus size={96} className="h-full flex-col justify-center p-6">Loading Chibako…</LoadingStatus>;
+  return (
+    <LoadingSkeleton className="h-full p-6" shape={<>
+      <Skeleton className="h-7 w-48" />
+      <Skeleton className="h-4 w-80 max-w-full" />
+      <Skeleton className="mt-4 h-64 w-full rounded-xl" />
+    </>}>
+      Loading Chibako…
+    </LoadingSkeleton>
+  );
 }

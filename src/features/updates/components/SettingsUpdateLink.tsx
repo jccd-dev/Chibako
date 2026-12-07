@@ -3,8 +3,8 @@
 import { useId } from "react";
 import Link from "next/link";
 import { IconGear } from "@/components/icons";
-import { cn } from "@/lib/utils";
 import { Tip } from "@/components/IconTip";
+import { railItemClass } from "@/components/layout/rail-item";
 import { useUpdates } from "../use-updates";
 
 export function SettingsUpdateLink({ active }: { active: boolean }) {
@@ -19,10 +19,7 @@ export function SettingsUpdateLink({ active }: { active: boolean }) {
         href="/app/settings"
         aria-label="Settings"
         aria-describedby={available ? descriptionId : undefined}
-        className={cn(
-          "relative grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-          active && "bg-accent text-foreground"
-        )}
+        className={railItemClass(active)}
       >
         <IconGear size={16} />
         {available && <>

@@ -12,7 +12,8 @@ import { InstallAppPanel } from "@/features/pwa/components/InstallAppPanel";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -280,7 +281,6 @@ export function SettingsView() {
   return (
     <div className="mx-auto max-w-3xl overflow-y-auto px-6 py-6">
       <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
-      {loading && <LoadingStatus className="mt-3">Loading settings…</LoadingStatus>}
       {loadError && <p role="alert" className="mt-3 text-sm text-destructive">{loadError}</p>}
       <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="mt-4">
         <div className="-mx-1 overflow-x-auto px-1 pb-1">
@@ -356,7 +356,7 @@ export function SettingsView() {
             <p className="text-sm text-muted-foreground">
               This is the <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">AGENTS.md</code>-format instructions served to your AI agent. It defines how your agent should read, link, and compile notes — the &ldquo;second brain&rdquo; contract. Edits apply immediately to any agent that fetches it via REST or MCP.
             </p>
-            <Textarea aria-label="Knowledge schema" className="h-[26rem] font-mono !text-[13px] leading-relaxed" value={schema} disabled={loading || !!loadError || pending === "schema"} onChange={(e) => setSchema(e.target.value)} spellCheck={false} />
+            {loading ? <LoadingSkeleton className="h-[26rem]" shape={<Skeleton className="h-full w-full" />}>Loading settings…</LoadingSkeleton> : <Textarea aria-label="Knowledge schema" className="h-[26rem] font-mono text-[13px] leading-relaxed" value={schema} disabled={!!loadError || pending === "schema"} onChange={(e) => setSchema(e.target.value)} spellCheck={false} />}
             <div className="flex items-center gap-2">
               <Button onClick={() => void runAction("schema", saveSchema)} loading={pending === "schema"} disabled={loading || !!loadError || !!pending || schemaSaved}>
                 {schemaSaved ? <><IconCheck size={14} data-icon="inline-start" /> Saved</> : "Save schema"}
@@ -500,7 +500,7 @@ export function SettingsView() {
             </p>
             {!embStatus ? (
               <div className="flex flex-col items-start gap-3">
-                {embLoading ? <LoadingStatus>Loading Recall status…</LoadingStatus> : <>
+                {embLoading ? <LoadingSkeleton rows={2}>Loading Recall status…</LoadingSkeleton> : <>
                   <p role="alert" className="text-sm text-destructive">{embError || "Recall status is unavailable."}</p>
                   <Button variant="outline" onClick={loadEmbeddings}>Refresh status</Button>
                 </>}

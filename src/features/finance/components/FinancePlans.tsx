@@ -3,7 +3,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { format } from "date-fns";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 import type { FinancePlan } from "@/features/finance/planning-types";
 import type { FinancePlanningController } from "@/features/finance/use-finance-planning";
 import type { FinanceActivityController } from "@/features/finance/use-finance-activity";
@@ -99,7 +99,7 @@ export function FinancePlans({
     {remindersError && <Alert className="mt-4"><AlertDescription>{remindersError}<Button variant="outline" onClick={remindersOptions.reload}>Retry reminder options</Button></AlertDescription></Alert>}
     <Sheet open={panel !== null} onOpenChange={value => { if (!value && !planning.busy) setPanel(null); }}><SheetContent className={`${financeSheet} overscroll-contain`}>
       <SheetHeader className="border-b border-border p-4 pr-10"><SheetTitle>Review payment</SheetTitle><SheetDescription>Log what happened, match recorded activity, or delete the plan.</SheetDescription></SheetHeader>
-      {detailError ? <div className="flex flex-col gap-4 p-4"><Alert><AlertDescription>{detailError}</AlertDescription></Alert><Button variant="outline" onClick={() => setReload(value => value + 1)}>Retry plan inspection</Button><Button variant="outline" onClick={() => setPanel(null)}>Close plan</Button></div> : panel === "create" || detailValue ? <PlanPanel key={`${panel}:${detailValue?.version ?? "new"}:${reload}`} plan={detailValue} activity={activity} planning={planning} reminders={remindersOptions} onClose={() => setPanel(null)} onFuture={plan => { setPanel(null); setFutureOccurrence(plan); }} onRefresh={() => { planning.resetSave(); setReload(value => value + 1); }} /> : <div className="flex flex-col gap-4 p-4"><LoadingStatus>Loading plan…</LoadingStatus><Button variant="outline" onClick={() => setPanel(null)}>Close plan</Button></div>}
+      {detailError ? <div className="flex flex-col gap-4 p-4"><Alert><AlertDescription>{detailError}</AlertDescription></Alert><Button variant="outline" onClick={() => setReload(value => value + 1)}>Retry plan inspection</Button><Button variant="outline" onClick={() => setPanel(null)}>Close plan</Button></div> : panel === "create" || detailValue ? <PlanPanel key={`${panel}:${detailValue?.version ?? "new"}:${reload}`} plan={detailValue} activity={activity} planning={planning} reminders={remindersOptions} onClose={() => setPanel(null)} onFuture={plan => { setPanel(null); setFutureOccurrence(plan); }} onRefresh={() => { planning.resetSave(); setReload(value => value + 1); }} /> : <div className="flex flex-col gap-4 p-4"><LoadingSkeleton>Loading plan…</LoadingSkeleton><Button variant="outline" onClick={() => setPanel(null)}>Close plan</Button></div>}
     </SheetContent></Sheet>
   </>;
 }
@@ -132,7 +132,7 @@ export function PlanPanel({ plan, activity, planning, reminders, onClose, onFutu
   }
   const reviewBlock = linked && (mode === "post" || mode === "match") && <section aria-label="Obligation progress" className="flex flex-col gap-3">
     {reviewError ? <Alert><AlertDescription>{reviewError}<Button variant="outline" onClick={() => setReviewReload(value => value + 1)}>Retry obligation inspection</Button></AlertDescription></Alert>
-      : reviewLoading || !reviewObligation ? <LoadingStatus>Loading outstanding principal…</LoadingStatus>
+      : reviewLoading || !reviewObligation ? <LoadingSkeleton>Loading outstanding principal…</LoadingSkeleton>
         : <p className="text-sm">{reviewObligation.kind === "debt" ? "Debt" : "Receivable"} <strong>{reviewObligation.name}</strong>: outstanding principal <strong className="tabular-nums">{money(reviewObligation.outstanding_cents)}</strong>.<Button variant="outline" className="mt-2" disabled={planning.busy} onClick={() => setReviewReload(value => value + 1)}>Refresh obligation progress</Button></p>}
   </section>;
   const today = localCalendarDate();
@@ -190,7 +190,7 @@ export function PlanPanel({ plan, activity, planning, reminders, onClose, onFutu
                 </RadioGroup>
                 {cashSource === "existing" && <section aria-label="Link existing cash activity" className="flex flex-col gap-3">
                   {cashError ? <Alert><AlertDescription>{cashError}<Button type="button" variant="outline" onClick={retryCash}>Retry payment activity</Button></AlertDescription></Alert>
-                    : cashLoading || !cashPage ? <LoadingStatus>Loading payment activity…</LoadingStatus>
+                    : cashLoading || !cashPage ? <LoadingSkeleton>Loading payment activity…</LoadingSkeleton>
                       : cashPage?.transactions.length ? <fieldset className="flex flex-col gap-2"><legend className="mb-2 text-sm font-medium">Choose one transaction</legend><RadioGroup aria-label="Choose one transaction" name="plan-cash-activity" value={cashPick?.id ?? ""} disabled={planning.busy} onValueChange={value => { const row = cashPage.transactions.find(row => row.id === value); if (row) selectCash(row); }}>
                         {cashPage.transactions.map(row => <label key={row.id} className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-border p-3 text-sm">
                           <RadioGroupItem value={row.id} className="mt-1" />

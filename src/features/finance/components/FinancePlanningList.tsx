@@ -19,7 +19,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from "@/components/ui/empty";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 function cadence(item: PlanningItem) {
   if (item.kind === "one-time") return "One-time";
@@ -49,7 +49,7 @@ export function FinancePlanningList({ list, onAdd, onOpen, busy }: { list: Finan
         <CardTitle>Plans</CardTitle>
         <CardDescription className="max-sm:col-start-1 max-sm:row-start-2">Repeating and one-time income and expenses. Open a plan to review its payments.</CardDescription>
         <CardAction className="max-sm:col-start-1 max-sm:row-start-3">
-          <Button size="sm" disabled={busy} onClick={onAdd}>Add plan</Button>
+          <Button disabled={busy} onClick={onAdd}>Add plan</Button>
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -61,7 +61,7 @@ export function FinancePlanningList({ list, onAdd, onOpen, busy }: { list: Finan
           <ToggleGroupItem value="paused">Paused</ToggleGroupItem>
         </ToggleGroup>
         {error ? <Alert><AlertDescription>{error}<Button variant="outline" onClick={refresh}>Retry plans</Button></AlertDescription></Alert>
-          : loading ? <LoadingStatus className="py-3 text-sm text-muted-foreground">Loading plans…</LoadingStatus>
+          : loading ? <LoadingSkeleton className="py-3 text-sm text-muted-foreground">Loading plans…</LoadingSkeleton>
             : page?.items.length ? <div className="flex flex-col gap-4">{groups.map(({ type, label, name, direction, sign, Icon }) => {
               const items = page.items.filter(item => item.type === type);
               if (!items.length) return null;

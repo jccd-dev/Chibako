@@ -439,11 +439,14 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 /* One touch height for every control so rows line up; tab triggers fill their list.
    Trigger wrappers replace data-slot="button", so match the button's own class. */
 @media (pointer: coarse) {
-  button, .group\/button, [data-slot="input"], [data-slot="select-trigger"], [data-slot="native-select"], [data-slot="input-group"], [data-slot="toggle"], .tree-item { min-height: 40px; }
-  .group\/button:has(> svg:only-child), [data-slot="toggle"] { min-width: 40px; }
-  [data-slot="tabs-list"] { height: 40px; }
+  button, .group\/button, [data-slot="input"], [data-slot="select-trigger"], [data-slot="native-select"], [data-slot="input-group"], [data-slot="toggle"], .tree-item { min-height: 44px; }
+  .group\/button:has(> svg:only-child), [data-slot="toggle"] { min-width: 44px; }
+  [data-slot="tabs-list"] { height: 44px; }
   [data-slot="tabs-trigger"] { min-height: 0; }
+  /* 16px stops iOS Safari zooming in when a field takes focus. */
+  [data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="native-select"], [data-slot="input-group-control"], [data-slot="combobox-chip-input"], .editor { font-size: 16px; }
 }
+button, a, input, select, textarea, label, [role="button"] { touch-action: manipulation; }
 @media (hover: hover) and (pointer: fine) {
   .sidebar-row-action { opacity: 0; }
   .group\/sidebar-row:hover .sidebar-row-action,

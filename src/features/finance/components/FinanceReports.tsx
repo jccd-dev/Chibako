@@ -38,7 +38,7 @@ import { financeDrawerFooter, financeSheet, formatPHP as money } from "@/feature
 import type { FinanceReportsController } from "@/features/finance/use-finance-reports";
 import type { FinanceActivityController } from "@/features/finance/use-finance-activity";
 import type { FinanceBudgetController } from "@/features/finance/use-finance-budget";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 export function FinanceReports({ reports, onCategory }: { reports: FinanceReportsController; onCategory: (id: string) => void }) {
   const [dates, setDates] = useState(reports.dates);
@@ -65,7 +65,7 @@ export function FinanceReports({ reports, onCategory }: { reports: FinanceReport
       <div className="w-36"><Field><FieldLabel htmlFor="report-to" className="text-xs">To</FieldLabel><DateInput id="report-to" required min={dates.date_from || "1000-01-01"} max="9999-12-31" value={dates.date_to} onChange={value => setDates(current => ({ ...current, date_to: value }))} /></Field></div>
       <Button type="submit" variant="outline">Update report</Button>
     </form>
-    {reports.error ? <Alert><AlertDescription>{reports.error}<Button variant="outline" onClick={() => void reports.refresh()}>Retry reports</Button></AlertDescription></Alert> : !report ? <LoadingStatus className="py-2 text-sm text-muted-foreground">Loading reports…</LoadingStatus> : <>
+    {reports.error ? <Alert><AlertDescription>{reports.error}<Button variant="outline" onClick={() => void reports.refresh()}>Retry reports</Button></AlertDescription></Alert> : !report ? <LoadingSkeleton className="py-2 text-sm text-muted-foreground">Loading reports…</LoadingSkeleton> : <>
       <p className="text-sm text-muted-foreground">{report.date_from} to {report.date_to}. Actuals follow transaction dates across all accounts. Limits cover whole calendar months, with no rollover.</p>
       <dl className="grid gap-3 sm:grid-cols-3">
         <div><dt className="text-xs text-muted-foreground">Income in range</dt><dd className="mt-1 break-words text-lg font-semibold tabular-nums">{money(report.income_cents)}</dd></div>
@@ -179,16 +179,16 @@ export function FinanceBudgets({
             aria-label="Budget month"
             value={reportMonth}
             onChange={setReportMonth}
-            className="min-h-8 w-auto text-xs"
+            className="w-auto"
           />
-          <Button size="sm" onClick={() => setOpen(true)}>Set budget</Button>
+          <Button onClick={() => setOpen(true)}>Set budget</Button>
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {budget.notice && <p role="status" className="text-sm">{budget.notice}</p>}
         <FinanceOptionStatus activity={activity} />
         {reports.error ? <Alert><AlertDescription>{reports.error}<Button variant="outline" onClick={() => void reports.refresh()}>Retry reports</Button></AlertDescription></Alert>
-          : !report ? <LoadingStatus className="py-2 text-sm text-muted-foreground">Loading budgets and spending…</LoadingStatus>
+          : !report ? <LoadingSkeleton className="py-2 text-sm text-muted-foreground">Loading budgets and spending…</LoadingSkeleton>
             : <>
               <div>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">

@@ -29,7 +29,7 @@ import { FinanceSchedulePreview } from "./FinanceSchedulePreview";
 import { FinanceOptionStatus } from "./FinanceActivity";
 import { MoneyInput } from "./MoneyInput";
 import type { ReminderOptions } from "./FinancePlans";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 // This drawer keeps its own scroll body, so the footer is a plain flex child
 // flush to the drawer bottom instead of the shared sticky footer helper.
@@ -134,10 +134,10 @@ export function FinancePlanningForm({
               disabled={busy}
               className="w-full"
             >
-              <ToggleGroupItem value="expense" className="min-h-11 flex-1">
+              <ToggleGroupItem value="expense" className="flex-1">
                 Expense
               </ToggleGroupItem>
-              <ToggleGroupItem value="income" className="min-h-11 flex-1">
+              <ToggleGroupItem value="income" className="flex-1">
                 Income
               </ToggleGroupItem>
             </ToggleGroup>
@@ -274,9 +274,9 @@ export function FinancePlanningForm({
                       </AlertDescription>
                     </Alert>
                   ) : reminders.loading ? (
-                    <LoadingStatus className="text-sm">
+                    <LoadingSkeleton className="text-sm">
                       Loading reminder options…
-                    </LoadingStatus>
+                    </LoadingSkeleton>
                   ) : (
                     <Field>
                       <FieldLabel htmlFor="schedule-obligation_id">

@@ -17,7 +17,7 @@ import { previewCents } from "@/features/finance/money";
 import { financeBalanceShortfall } from "@/features/finance/balance-gate";
 import { FinanceTransactionRow } from "./FinanceTransactionRow";
 import { decimalPHPInput, financeDrawerFooter, formatHistoryDate, formatPHP } from "@/features/finance/presentation";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 const logCopy = {
   debt: { amount: "Payment amount", date: "Payment date", account: "Pay from", submit: "Save payment", remaining: "Remaining debt" },
@@ -99,7 +99,7 @@ export function FinanceObligationLog({ o, activity }: { o: FinanceObligationsCon
 
 function PaymentCandidates({ o }: { o: FinanceObligationsController }) {
   return <div className="flex flex-col gap-3">
-    {o.pError ? <Alert><AlertDescription>{o.pError}<Button type="button" variant="outline" onClick={() => void o.loadCandidates(o.pOffset)}>Retry matching history</Button></AlertDescription></Alert> : o.pLoading ? <LoadingStatus className="text-sm text-muted-foreground">Loading matching history…</LoadingStatus> : o.pCandidates.length ? <>
+    {o.pError ? <Alert><AlertDescription>{o.pError}<Button type="button" variant="outline" onClick={() => void o.loadCandidates(o.pOffset)}>Retry matching history</Button></AlertDescription></Alert> : o.pLoading ? <LoadingSkeleton className="text-sm text-muted-foreground">Loading matching history…</LoadingSkeleton> : o.pCandidates.length ? <>
       <p className="text-sm text-muted-foreground">{o.pTotal} eligible record{o.pTotal === 1 ? "" : "s"}. Selecting fills account, date and amount exactly as recorded.</p>
       <ul className="flex flex-col gap-1.5">{o.pCandidates.map(row => <li key={row.id}><FinanceTransactionRow row={row} title={row.category_name ?? (row.type === "expense" ? "Expense" : "Income")} context={formatHistoryDate(row.transaction_date)} ariaLabel={`Select ${row.type === "expense" ? "expense" : "income"} ${formatPHP(row.amount_cents)} on ${formatHistoryDate(row.transaction_date)}`} onClick={() => o.selectCandidate(row)} /></li>)}</ul>
       {o.pTotal > 25 && <nav aria-label="Matching history pages" className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" disabled={o.pOffset === 0 || o.pLoading} onClick={() => void o.loadCandidates(Math.max(0, o.pOffset - 25))}>Previous records</Button><span className="text-sm">{o.pOffset + 1}-{Math.min(o.pOffset + 25, o.pTotal)} of {o.pTotal}</span><Button type="button" variant="outline" disabled={o.pOffset + 25 >= o.pTotal || o.pLoading} onClick={() => void o.loadCandidates(o.pOffset + 25)}>Next records</Button></nav>}

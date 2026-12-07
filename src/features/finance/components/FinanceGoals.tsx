@@ -49,7 +49,7 @@ import {
   formatPHP,
   localCalendarDate,
 } from "@/features/finance/presentation";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 import { FinanceAccountChoice } from "./FinanceAccountChoice";
 const goalChoice = (row: { account_id: string; account_name: string; logo: string; balance_cents: number; archived?: boolean }) =>
@@ -117,9 +117,9 @@ export function FinanceGoals({
             </AlertDescription>
           </Alert>
         ) : goals.loading ? (
-          <LoadingStatus className="py-4 text-sm text-muted-foreground">
+          <LoadingSkeleton className="py-4 text-sm text-muted-foreground">
             Loading goals…
-          </LoadingStatus>
+          </LoadingSkeleton>
         ) : !goals.page?.goals.length ? (
           <Empty className="px-0 py-4">
             <EmptyHeader>
@@ -302,7 +302,7 @@ function GoalPanel({ goals }: { goals: FinanceGoalsController }) {
   }
   return (
     <div className="flex flex-1 flex-col gap-6 p-4 pb-0 sm:p-6 sm:pb-0">
-      {goals.inspecting && <LoadingStatus>Loading goal…</LoadingStatus>}
+      {goals.inspecting && <LoadingSkeleton>Loading goal…</LoadingSkeleton>}
       {goals.saveError && (
         <Alert>
           <AlertDescription>

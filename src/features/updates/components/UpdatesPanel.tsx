@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { IconExternalLink } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton, LoadingStatus } from "@/components/LoadingStatus";
 import { useUpdates } from "../use-updates";
 import { UPDATE_PHASE_LABEL, UPDATE_RESTART_NOTICE, UPDATES_RECOVERY_DOCS_URL, UPDATES_RECOVERY_NOTICE, UpdateStatusDialog, updateNotesSummary } from "./UpdateNotice";
 
@@ -22,7 +22,7 @@ export function UpdatesPanel() {
     checkForUpdates, checking, checkMessage, checkError,
   } = useUpdates();
   const [open, setOpen] = useState(false);
-  if (!view) return <LoadingStatus className="pt-3">Checking for updates…</LoadingStatus>;
+  if (!view) return <LoadingSkeleton rows={2} className="pt-3">Checking for updates…</LoadingSkeleton>;
 
   const phase = view.operation?.phase;
   const needsAttention = phase === "needs_attention";

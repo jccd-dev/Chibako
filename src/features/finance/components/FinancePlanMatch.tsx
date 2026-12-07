@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { LoadingSkeleton } from "@/components/LoadingStatus";
 
 export function FinancePlanMatch({ plan, planning, obligation, onSaved }: { plan: FinancePlan; planning: FinancePlanningController; obligation: FinanceObligation | null; onSaved: () => void }) {
   const linked = !!plan.obligation_id;
@@ -44,7 +44,7 @@ export function FinancePlanMatch({ plan, planning, obligation, onSaved }: { plan
       <Field><FieldLabel htmlFor="plan-match-search">Search existing activity</FieldLabel><Input id="plan-match-search" maxLength={200} value={search} disabled={planning.busy} onChange={event => setSearch(event.target.value)} /></Field>
       <Button loading={planning.busy} type="submit" variant="outline" className="self-start" disabled={planning.busy}>Find activity</Button>
     </form>
-    {visibleError ? <Alert><AlertDescription>{visibleError}<Button variant="outline" onClick={() => setReload(value => value + 1)}>Retry matching activity</Button></AlertDescription></Alert> : !visiblePage ? <LoadingStatus>Loading existing activity…</LoadingStatus> : visiblePage.transactions.length ? <fieldset className="flex flex-col gap-2"><legend className="mb-2 text-sm font-medium">Choose one transaction</legend><RadioGroup aria-label="Choose one transaction" name="matched-activity" value={visibleSelected?.id ?? ""} disabled={planning.busy} onValueChange={value => { const row = visiblePage.transactions.find(item => item.id === value); if (row) setSelected({ key: requestKey, value: row }); }}>
+    {visibleError ? <Alert><AlertDescription>{visibleError}<Button variant="outline" onClick={() => setReload(value => value + 1)}>Retry matching activity</Button></AlertDescription></Alert> : !visiblePage ? <LoadingSkeleton>Loading existing activity…</LoadingSkeleton> : visiblePage.transactions.length ? <fieldset className="flex flex-col gap-2"><legend className="mb-2 text-sm font-medium">Choose one transaction</legend><RadioGroup aria-label="Choose one transaction" name="matched-activity" value={visibleSelected?.id ?? ""} disabled={planning.busy} onValueChange={value => { const row = visiblePage.transactions.find(item => item.id === value); if (row) setSelected({ key: requestKey, value: row }); }}>
       {visiblePage.transactions.map(row => <label key={row.id} className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-border p-3 text-sm">
         <RadioGroupItem value={row.id} className="mt-1" />
         <span className="min-w-0 break-words"><strong className="tabular-nums">{money(row.amount_cents)}</strong> · {row.transaction_date}<span className="block">{row.account_name} · {row.category_name ?? "Uncategorized"}{row.hidden ? " · Hidden" : ""}</span>{row.text && <span className="mt-1 block text-muted-foreground">{row.text}</span>}</span>

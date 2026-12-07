@@ -25,7 +25,7 @@ import type { FinanceAccount } from "@/features/finance/types";
 import { Button } from "@/components/ui/button";
 import { ADD_TRANSACTION_EVENT, isFinanceTab, type FinanceTab } from "@/features/finance/finance-tabs";
 import { FinanceMobileNav } from "./FinanceMobileNav";
-import { LoadingStatus } from "@/components/LoadingStatus";
+import { FINANCE_PAGE_CLASS, FinanceHeader, FinanceOverviewSkeleton } from "./FinanceShell";
 
 export function FinanceView({ initialTab }: { initialTab?: string }) {
   const router = useRouter();
@@ -97,18 +97,8 @@ export function FinanceView({ initialTab }: { initialTab?: string }) {
   }
 
   return (
-    // pb-28 keeps the last rows clear of the floating mobile bar.
-    <div className="mx-auto max-w-[1600px] px-4 pt-4 pb-28 sm:px-6 md:pb-4">
-      <header className="mb-4">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">
-            Finance
-          </h1>
-          <p className="mt-1.5 max-w-prose text-sm text-muted-foreground">
-            Your accounts and activity, in PHP. Cash and assets stay separate.
-          </p>
-        </div>
-      </header>
+    <div className={FINANCE_PAGE_CLASS}>
+      <FinanceHeader />
 
       <div className="text-xs/relaxed">
         {finance.notice && (
@@ -140,9 +130,7 @@ export function FinanceView({ initialTab }: { initialTab?: string }) {
         {tab === "overview" && (
           <div>
             {finance.loading && !finance.summary ? (
-              <LoadingStatus className="min-h-72 justify-center">
-                Loading balances…
-              </LoadingStatus>
+              <FinanceOverviewSkeleton />
             ) : (
               finance.summary && (
                 <>

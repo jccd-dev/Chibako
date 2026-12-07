@@ -12,7 +12,7 @@ import { RichTextEditor } from "@/features/notes/components/editor/RichTextEdito
 import { taskFolder } from "@/features/calendar/task-folder";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { ActivityOrb, LoadingStatus } from "@/components/LoadingStatus";
+import { ActivityOrb, LoadingSkeleton } from "@/components/LoadingStatus";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -94,7 +94,7 @@ export function TaskDrawer({ open, noteId, date, onOpenChange }: {
         {loadError ? (
           <p className="p-4 text-sm text-destructive" role="alert">{loadError}</p>
         ) : !lookups || (noteId && !note) ? (
-          <LoadingStatus size={96} className="flex-1 flex-col justify-center p-6">Loading task…</LoadingStatus>
+          <LoadingSkeleton rows={5} className="flex-1 p-6">Loading task…</LoadingSkeleton>
         ) : note ? (
           <TaskEditor key={note.id} initial={note} lookups={lookups} flushRef={flushRef} />
         ) : (
@@ -291,7 +291,7 @@ function ChoiceField({ label, value, options, onChange, emptyLabel = "—", clas
           value={value}
           onValueChange={(next) => { if (next !== null) onChange(next); }}
         >
-          <SelectTrigger id={id} aria-label={ariaLabel} className="w-full px-2 py-0.5 text-xs/relaxed shadow-none bg-input/20 [&_svg:not([class*='size-'])]:size-3.5">
+          <SelectTrigger id={id} aria-label={ariaLabel} className="w-full shadow-none bg-input/20">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

@@ -239,7 +239,7 @@ export function NoteTabs() {
               }}
               onDragEnd={endDrag}
               className={cn(
-                "group relative flex h-8 min-w-0 max-w-48 pointer-coarse:h-10 flex-1 items-center rounded-md",
+                "group relative flex h-9 min-w-0 max-w-48 pointer-coarse:h-11 flex-1 items-center rounded-md",
                 active
                   ? "bg-muted text-foreground"
                   : "text-muted-foreground hover:bg-muted/60",
