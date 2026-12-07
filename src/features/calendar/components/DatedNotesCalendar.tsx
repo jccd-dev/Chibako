@@ -90,7 +90,7 @@ export function DatedNotesCalendar({ notes, selected, selectedEnd, onSelect, onO
   const stretchClassNames = compact ? { today: "text-foreground" } : {
     months: cn(defaultClassNames.months, "relative h-full w-full flex flex-col"),
     month: cn(defaultClassNames.month, "flex h-full w-full flex-col gap-2"),
-    month_caption: cn(defaultClassNames.month_caption, "flex h-10 w-full shrink-0 items-center justify-center px-(--cell-size)"),
+    month_caption: cn(defaultClassNames.month_caption, "flex h-9 w-full shrink-0 items-center justify-center px-(--cell-size) pointer-coarse:h-11"),
     button_previous: cn(buttonVariants({ variant: "ghost" }), "size-9 p-0 select-none aria-disabled:opacity-50", defaultClassNames.button_previous),
     button_next: cn(buttonVariants({ variant: "ghost" }), "size-9 p-0 select-none aria-disabled:opacity-50", defaultClassNames.button_next),
     month_grid: cn(defaultClassNames.month_grid, "flex min-h-0 w-full flex-1 flex-col"),
@@ -262,7 +262,7 @@ export function DatedNotesCalendar({ notes, selected, selectedEnd, onSelect, onO
   return (
     <div ref={rootRef} className="relative flex h-full w-full min-h-0">
       {/* Sits beside the next-month arrow. */}
-      <Button variant="outline" onClick={goToToday} className="absolute top-0.5 right-11 z-10">Today</Button>
+      <Button variant="outline" onClick={goToToday} className="absolute top-0 right-11 z-10">Today</Button>
       {calendar}
     </div>
   );

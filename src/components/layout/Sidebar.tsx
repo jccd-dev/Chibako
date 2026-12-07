@@ -640,8 +640,8 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
     </div>
   );
 
-  // Home and Finance have no file panel, so Files/Trash go to the last open tab, else the empty note page.
-  function openFilesFromHome() {
+  // Opens the last open tab, else the empty note page.
+  function openFilePage() {
     const ids = new Set(notes.map(note => note.id));
     const tab = readTabs().findLast(tab => ids.has(tab.id));
     router.push(tab ? `/app/note/${encodeURIComponent(tab.id)}` : "/app/note");
@@ -668,7 +668,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
             setFileView("files");
             clearSelection();
             if (collapsed) onExpand();
-            if (onFinance || onHome) openFilesFromHome();
+            if (!onNotePage) openFilePage();
           }}
         >
           <IconFile size={16} />
@@ -693,7 +693,8 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
             setFileView("trash");
             clearSelection();
             if (collapsed) onExpand();
-            if (onFinance || onHome) openFilesFromHome();
+            // Home and Finance have no file panel to show Trash in.
+            if (onFinance || onHome) openFilePage();
           }}
         >
           <IconTrash size={16} />

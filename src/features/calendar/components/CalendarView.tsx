@@ -183,7 +183,7 @@ export function CalendarView({
         <ChoiceFilter label="Priority" options={priorityOptions} value={choices.priority} onChange={(next) => selectFilter("priority", next)} />
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-1 content-start overflow-y-auto lg:grid-cols-[20rem_minmax(0,1fr)] lg:content-stretch lg:overflow-hidden">
-        <section className="order-2 flex min-h-0 flex-col border-border lg:order-1 lg:border-r">
+        <section className="order-2 flex flex-col border-border lg:order-1 lg:min-h-0 lg:border-r">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div>
               {selected ? <h2 className="text-sm font-semibold">{heading}</h2> : <LoadingSkeleton rows={1} className="w-32 py-0.5">Loading today…</LoadingSkeleton>}
@@ -224,7 +224,7 @@ export function CalendarView({
             )}
           </div>
         </section>
-        <section className="order-1 flex min-h-0 p-3 sm:p-6 lg:order-2 lg:overflow-y-auto">
+        <section className="order-1 flex p-3 sm:p-6 lg:order-2 lg:min-h-0 lg:overflow-y-auto">
           {selected && <DatedNotesCalendar notes={notes} selected={selected} onSelect={selectDate} onOpenNote={openTask} onReschedule={(id, range) => void reschedule(id, range)} onDuplicate={(id, range) => void duplicate(id, range)} />}
         </section>
       </div>
