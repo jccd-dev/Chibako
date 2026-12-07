@@ -525,7 +525,7 @@ export function FinanceOverviewDashboard({
         </div>
         <div className="grid min-w-0 gap-3 md:grid-cols-3">
           <FinanceCostAnalysis report={report} onCategoryFilter={onCategoryFilter} />
-          <FinanceGoals />
+          <FinanceGoals collapsible={false} />
           <Card size="sm" className="">
             <CardHeader>
               <CardTitle>Planned activity</CardTitle>

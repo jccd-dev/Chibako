@@ -8,18 +8,11 @@ import type { FinancePlanningListController } from "../use-finance-planning-list
 import { flowTile, flowTone, formatPHP } from "../presentation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from "@/components/ui/empty";
 import { LoadingSkeleton } from "@/components/LoadingStatus";
+import { FinanceSection } from "./FinanceSection";
 
 function cadence(item: PlanningItem) {
   if (item.kind === "one-time") return "One-time";
@@ -41,18 +34,37 @@ const groups = [
   { type: "expense", label: "Expenses", name: "Expense plans", direction: "out", sign: "−", Icon: IconArrowUpRight },
 ] as const;
 
-export function FinancePlanningList({ list, onAdd, onOpen, busy }: { list: FinancePlanningListController; onAdd: () => void; onOpen: (item: PlanningItem) => void; busy: boolean }) {
+// shortcut: counts only the loaded page (25 rows, earliest due first, so overdue rows lead); upgrade to server counts if that undercounts.
+function planningStatus({ page, filter, loading, error }: FinancePlanningListController) {
+  if (error || loading || !page) return undefined;
+  const overdue = page.items.filter(item => item.status === "overdue" || item.automatic_error).length;
+  const today = page.items.filter(item => item.status === "due-today" && !item.automatic_error).length;
+  const parts = [`${page.total} ${filter === "all" ? "" : "matching "}${page.total === 1 ? "plan" : "plans"}`];
+  if (overdue) parts.push(`${overdue} need attention`);
+  if (today) parts.push(`${today} due today`);
+  return parts.join(" · ");
+}
+
+type PlanningListProps = { list: FinancePlanningListController; onAdd: () => void; onOpen: (item: PlanningItem) => void; busy: boolean };
+
+export function FinancePlanningList(props: PlanningListProps) {
+  return <FinanceSection
+    id="finance-plans"
+    title="Plans"
+    description="Repeating and one-time income and expenses. Open a plan to review its payments."
+    status={planningStatus(props.list)}
+    action={<Button disabled={props.busy} onClick={props.onAdd}>Add plan</Button>}
+    actionClassName="max-sm:col-start-1 max-sm:row-start-3"
+    contentClassName="flex flex-col gap-3"
+  >
+    <FinancePlanningItems {...props} />
+  </FinanceSection>;
+}
+
+/** The section body: filters, grouped plan rows, empty state and paging. Unmounted while the section is collapsed. */
+export function FinancePlanningItems({ list, onAdd, onOpen, busy }: PlanningListProps) {
   const { page, error, loading, filter, offset, setOffset, changeFilter, refresh } = list;
-  return <section id="finance-plans" aria-label="Plans">
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>Plans</CardTitle>
-        <CardDescription className="max-sm:col-start-1 max-sm:row-start-2">Repeating and one-time income and expenses. Open a plan to review its payments.</CardDescription>
-        <CardAction className="max-sm:col-start-1 max-sm:row-start-3">
-          <Button disabled={busy} onClick={onAdd}>Add plan</Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+  return <>
         <ToggleGroup aria-label="Filter plans" variant="outline" value={[filter]} onValueChange={values => { if (values[0]) changeFilter(values[0]); }} className="w-full flex-wrap justify-start">
           <ToggleGroupItem value="all">All</ToggleGroupItem>
           <ToggleGroupItem value="income">Income</ToggleGroupItem>
@@ -109,7 +121,5 @@ export function FinancePlanningList({ list, onAdd, onOpen, busy }: { list: Finan
                 {filter === "all" && <Button variant="outline" disabled={busy} onClick={onAdd}>Add plan</Button>}
               </Empty>}
         {page && page.total > page.limit && <nav aria-label="Plan pages" className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={loading || !offset} onClick={() => setOffset(Math.max(0, offset - page.limit))}>Previous plans</Button><span className="text-sm">{offset + 1}–{Math.min(offset + page.limit, page.total)} of {page.total}</span><Button variant="outline" disabled={loading || offset + page.limit >= page.total} onClick={() => setOffset(offset + page.limit)}>Next plans</Button></nav>}
-      </CardContent>
-    </Card>
-  </section>;
+  </>;
 }

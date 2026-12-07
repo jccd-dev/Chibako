@@ -8,14 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { cn } from "cn";
 import { GoalProgressGauge } from "./GoalProgressGauge";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { FinanceSection } from "./FinanceSection";
 import {
   Empty,
   EmptyDescription,
@@ -58,9 +51,11 @@ const goalChoice = (row: { account_id: string; account_name: string; logo: strin
 export function FinanceGoals({
   focusAccountId,
   onFocusHandled,
+  collapsible = true,
 }: {
   focusAccountId?: string | null;
   onFocusHandled?: () => void;
+  collapsible?: boolean;
 } = {}) {
   const goals = useFinanceGoals();
   const { page, openEdit, openForAccount } = goals;
@@ -78,25 +73,24 @@ export function FinanceGoals({
     void openForAccount(focusAccountId).finally(() => onFocusHandled?.());
   }, [focusAccountId, page, onFocusHandled, openEdit, openForAccount]);
   return (
-    <Card id="finance-goals" size="sm">
-      <CardHeader>
-        <CardTitle>Savings goals</CardTitle>
-        <CardDescription>
-          Save by moving real cash into your goals. Goal money movements do not
-          appear as expenses in history.
-        </CardDescription>
-        <CardAction>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Add savings goal"
-            onClick={goals.openCreate}
-          >
-            <IconPlus aria-hidden="true" />
-          </Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent>
+    <>
+    <FinanceSection
+      id="finance-goals"
+      collapsible={collapsible}
+      title="Savings goals"
+      description="Save by moving real cash into your goals. Goal money movements do not appear as expenses in history."
+      status={goals.page && `${goals.page.total} ${goals.page.total === 1 ? "goal" : "goals"}`}
+      action={
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Add savings goal"
+          onClick={goals.openCreate}
+        >
+          <IconPlus aria-hidden="true" />
+        </Button>
+      }
+    >
         <label className="mb-4 flex min-h-7 items-center gap-2 text-xs">
           <Checkbox
             checked={goals.archived}
@@ -203,7 +197,7 @@ export function FinanceGoals({
             </Button>
           </nav>
         )}
-      </CardContent>
+    </FinanceSection>
       <Sheet
         open={goals.panel !== null}
         onOpenChange={(open) => {
@@ -227,7 +221,7 @@ export function FinanceGoals({
           <GoalPanel key={goals.panel ?? "closed"} goals={goals} />
         </SheetContent>
       </Sheet>
-    </Card>
+    </>
   );
 }
 

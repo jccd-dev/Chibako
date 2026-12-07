@@ -8,14 +8,6 @@ import { MoneyInput } from "./MoneyInput";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -33,6 +25,7 @@ import {
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { DateInput, MonthInput } from "@/components/ui/date-inputs";
 import { FinanceOptionStatus } from "./FinanceActivity";
+import { FinanceSection } from "./FinanceSection";
 import { FinancePlanCategories } from "./FinancePlanCategories";
 import { financeDrawerFooter, financeSheet, formatPHP as money } from "@/features/finance/presentation";
 import type { FinanceReportsController } from "@/features/finance/use-finance-reports";
@@ -169,12 +162,16 @@ export function FinanceBudgets({
   function reviewCategory(categoryId: string) {
     void activity.ensureClassification(categoryId).finally(() => budget.openForReview(categoryId, reportMonth));
   }
-  return <section id="finance-budgets" aria-label="Monthly budgets">
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>Monthly budgets</CardTitle>
-        <CardDescription className="max-sm:col-start-1 max-sm:row-start-2">Category limits for {monthLabel}. Limits cover whole calendar months without rollover and include every subcategory and account.</CardDescription>
-        <CardAction className="flex flex-wrap items-center gap-2 max-sm:col-start-1 max-sm:row-start-3">
+  const status = report && `${monthLabel}: ${limitCents ? `${money(spent)} of ${money(limitCents)} · ${spendPercent}%${overLimit ? " · over limit" : ""}` : `${money(spent)} spent, no limits`}`;
+  return <>
+    <FinanceSection
+      id="finance-budgets"
+      title="Monthly budgets"
+      description={`Category limits for ${monthLabel}. Limits cover whole calendar months without rollover and include every subcategory and account.`}
+      status={status}
+      actionClassName="flex flex-wrap items-center gap-2 max-sm:col-start-1 max-sm:row-start-3"
+      contentClassName="flex flex-col gap-3"
+      action={<>
           <MonthInput
             aria-label="Budget month"
             value={reportMonth}
@@ -182,9 +179,8 @@ export function FinanceBudgets({
             className="w-auto"
           />
           <Button onClick={() => setOpen(true)}>Set budget</Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      </>}
+    >
         {budget.notice && <p role="status" className="text-sm">{budget.notice}</p>}
         <FinanceOptionStatus activity={activity} />
         {reports.error ? <Alert><AlertDescription>{reports.error}<Button variant="outline" onClick={() => void reports.refresh()}>Retry reports</Button></AlertDescription></Alert>
@@ -249,8 +245,7 @@ export function FinanceBudgets({
                 <Button variant="outline" onClick={() => setOpen(true)}>Set budget</Button>
               </Empty>}
             </>}
-      </CardContent>
-    </Card>
+    </FinanceSection>
     <Sheet open={open} onOpenChange={value => { if (!busy) setOpen(value); }}><SheetContent showCloseButton={false} className={financeSheet}>
       <SheetHeader className="border-b border-border p-4"><SheetTitle>Set monthly budget</SheetTitle><SheetDescription>Choose a forward limit or an explicit correction to one month.</SheetDescription></SheetHeader>
       <form onSubmit={event => { event.preventDefault(); void budget.save(); }} className="flex flex-1 flex-col gap-6 p-4 pb-0 sm:p-6 sm:pb-0">
@@ -275,5 +270,5 @@ export function FinanceBudgets({
         <div className={financeDrawerFooter}><Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button><Button loading={busy} type="submit" disabled={busy || !snapshot || !amount}>{busy ? "Saving…" : "Save budget"}</Button></div>
       </form>
     </SheetContent></Sheet>
-  </section>;
+  </>;
 }

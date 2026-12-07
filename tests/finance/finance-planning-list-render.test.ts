@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { test } from "node:test";
-import { FinancePlanningList } from "../../src/features/finance/components/FinancePlanningList";
+import { FinancePlanningItems, FinancePlanningList } from "../../src/features/finance/components/FinancePlanningList";
 import type { FinancePlanningListController } from "../../src/features/finance/use-finance-planning-list";
 import type { PlanningItem } from "../../src/features/finance/planning-list-types";
 import { FinancePlanningForm } from "../../src/features/finance/components/FinancePlanningForm";
@@ -28,9 +28,17 @@ const list: FinancePlanningListController = {
   error: undefined, loading: false, refresh: () => undefined,
 };
 
-test("one Plans list shows each schedule once with overdue counts, one-offs and contextual review", () => {
+test("the Plans section starts collapsed with a status line and keeps Add plan reachable", () => {
   const html = renderToStaticMarkup(createElement(FinancePlanningList, { list, busy: false, onAdd: () => undefined, onOpen: () => undefined }));
   assert.match(html, /aria-label="Plans"/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /2 plans · 1 need attention/);
+  assert.match(html, />Add plan</);
+  assert.doesNotMatch(html, />TEST subscription</);
+});
+
+test("one Plans list shows each schedule once with overdue counts, one-offs and contextual review", () => {
+  const html = renderToStaticMarkup(createElement(FinancePlanningItems, { list, busy: false, onAdd: () => undefined, onOpen: () => undefined }));
   assert.equal((html.match(/>TEST subscription</g) ?? []).length, 1);
   assert.match(html, /3 payments overdue/);
   assert.match(html, /Review 3 due payments/);
@@ -44,7 +52,7 @@ test("one Plans list shows each schedule once with overdue counts, one-offs and 
 });
 
 test("a filtered empty state lets people find other plans without showing a duplicate queue", () => {
-  const html = renderToStaticMarkup(createElement(FinancePlanningList, { list: { ...list, filter: "attention", page: { items: [], total: 0, limit: 25, offset: 0 } }, busy: false, onAdd: () => undefined, onOpen: () => undefined }));
+  const html = renderToStaticMarkup(createElement(FinancePlanningItems, { list: { ...list, filter: "attention", page: { items: [], total: 0, limit: 25, offset: 0 } }, busy: false, onAdd: () => undefined, onOpen: () => undefined }));
   assert.match(html, /No matching plans/);
   assert.match(html, /Choose another filter/);
   assert.doesNotMatch(html, /No pending plans/);

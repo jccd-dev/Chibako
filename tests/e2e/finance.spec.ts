@@ -33,6 +33,13 @@ async function openFinanceTab(page: Page, tab: "overview" | "activity" | "planni
   await expect(page.getByRole("heading", { name: "Finance", exact: true })).toBeVisible();
 }
 
+// Planning sections start collapsed and remember their state per browser.
+async function expandFinanceSection(page: Page, name: string) {
+  const trigger = page.getByRole("button", { name, exact: true });
+  if (await trigger.getAttribute("aria-expanded") === "false") await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+}
+
 async function addAccount(page: Page, name: string, balance: string, kind = "money") {
   await page.getByRole("button", { name: "Add account", exact: true }).click();
   await page.getByLabel("Account name", { exact: true }).fill(name);
@@ -137,6 +144,7 @@ test("goal withdrawals validate available money and show progress", async ({ pag
   expect(rejected.status()).toBe(409);
   await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Finance", exact: true }).click();
   await page.getByRole("link", { name: "Planning", exact: true }).click();
+  await expandFinanceSection(page, "Savings goals");
   const row = page.getByRole("button", { name: new RegExp(`^Edit goal ${goal.name}:`) });
   await expect(row).toContainText("25%");
   await row.click();
@@ -275,6 +283,7 @@ for (const device of ["desktop", "mobile"]) test(device + " planned activity pos
   expect(await balance()).toBe(50000);
 
   await openFinanceTab(page, "planning");
+  await expandFinanceSection(page, "Plans");
   await page.getByRole("button", { name: "Add plan", exact: true }).first().click();
   // New plans default to recurring; this flow covers a one-time plan.
   await page.getByRole("switch", { name: "Set as recurring expense" }).click();

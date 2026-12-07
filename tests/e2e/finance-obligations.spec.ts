@@ -17,6 +17,13 @@ async function authenticate(page: Page) {
   await expect(page).toHaveURL(/\/app/);
 }
 
+// Planning sections start collapsed and remember their state per browser.
+async function expandFinanceSection(page: Page, name: string) {
+  const trigger = page.getByRole("button", { name, exact: true });
+  if (await trigger.getAttribute("aria-expanded") === "false") await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+}
+
 test("owed-to-me and debt create flows record with or without a tracked account", async ({ page }) => {
   await authenticate(page);
   const created = await page.request.post("/api/finance/accounts", { data: { request_id: randomUUID(), name: "TEST OBL cash", kind: "money", currency: "PHP", opening_balance: "100" } });
@@ -69,6 +76,7 @@ test("logging a collection, quick amounts, history and safe delete", async ({ pa
   const { obligation } = await created.json();
   await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Finance", exact: true }).click();
   await page.getByRole("link", { name: "Planning", exact: true }).click();
+  await expandFinanceSection(page, "Debts and receivables");
   const dialog = page.getByRole("dialog");
   await page.getByRole("button", { name: "Inspect obligation TEST LOG Louie", exact: true }).click();
   await expect(dialog.getByText("Remaining collectible", { exact: true })).toBeVisible();

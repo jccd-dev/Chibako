@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Field, FieldGroup, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from "@/components/ui/empty";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FinanceSection } from "./FinanceSection";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { FinanceObligationCreate, createSheetText } from "./FinanceObligationCreate";
@@ -76,17 +76,19 @@ export function FinanceObligations({
     activity.applyFilters({ q: "", account_id: "", category_id: "", date_from: "", date_to: "", type: "", hidden: "all", reverted: "all", obligation_id: obligations.editing.id });
     obligations.close(); router.replace("/app/finance?tab=activity", { scroll: false });
   }
-  return <section id="finance-obligations" aria-label="Debts and receivables">
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>Debts and receivables</CardTitle>
-        <CardDescription className="max-sm:col-start-1 max-sm:row-start-2">Money you owe and owed to you, separate from cash and assets.</CardDescription>
-        <CardAction className="flex flex-wrap items-center justify-end gap-1 max-sm:col-start-1 max-sm:row-start-3">
-          <Button variant="outline" onClick={() => obligations.openCreate("debt")}>I owe someone</Button>
-          <Button onClick={() => obligations.openCreate("receivable")}>Someone owes me</Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+  return <>
+    <FinanceSection
+      id="finance-obligations"
+      title="Debts and receivables"
+      description="Money you owe and owed to you, separate from cash and assets."
+      status={page && `You owe ${formatPHP(page.debt_cents)} · Owed to you ${formatPHP(page.receivable_cents)}`}
+      actionClassName="flex flex-wrap items-center justify-end gap-1 max-sm:col-start-1 max-sm:row-start-3"
+      contentClassName="flex flex-col gap-3"
+      action={<>
+        <Button variant="outline" onClick={() => obligations.openCreate("debt")}>I owe someone</Button>
+        <Button onClick={() => obligations.openCreate("receivable")}>Someone owes me</Button>
+      </>}
+    >
         {page && <dl className="grid grid-cols-2 gap-3">
           {kindGroups.map(({ kind, label, direction }) => <div key={kind}>
             <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><span aria-hidden="true" className={cn("size-1.5 rounded-full", direction === "in" ? "bg-success" : "bg-destructive")} />{label}</dt>
@@ -131,8 +133,7 @@ export function FinanceObligations({
               </Empty>}
         {obligations.page && obligations.page.total > 25 && <nav aria-label="Obligation pages" className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={!obligations.offset || obligations.loading} onClick={() => obligations.setOffset(Math.max(0, obligations.offset - 25))}>Previous obligations</Button><span className="text-sm">{obligations.offset + 1}-{Math.min(obligations.offset + 25, obligations.page.total)} of {obligations.page.total}</span><Button variant="outline" disabled={obligations.offset + 25 >= obligations.page.total || obligations.loading} onClick={() => obligations.setOffset(obligations.offset + 25)}>Next obligations</Button></nav>}
         <p className="text-xs text-muted-foreground">Borrowing, lending, principal payments and collections never count as income or spending.</p>
-      </CardContent>
-    </Card>
+    </FinanceSection>
     <Sheet open={obligations.panel !== null} onOpenChange={open => { if (!open && !obligations.busy) obligations.close(); }}><SheetContent className={financeSheet} showCloseButton={false}>
       {(() => { const heading = sheetHeading(obligations); return <SheetHeader className="border-b border-border p-4">
         {heading.eyebrow && <p className="text-xs font-medium text-muted-foreground">{heading.eyebrow}</p>}
@@ -144,7 +145,7 @@ export function FinanceObligations({
             : obligations.panel === "closure" && obligations.editing ? <ClosurePanel o={obligations} />
               : <FinanceObligationDetail o={obligations} onInspectActivity={inspectActivity} />}
     </SheetContent></Sheet>
-  </section>;
+  </>;
 }
 
 function ClosurePanel({ o }: { o: FinanceObligationsController }) {
