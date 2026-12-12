@@ -15,6 +15,8 @@ Today the [Tasks page](../../src/app/app/tasks/page.tsx) loads every note summar
 - Keep title, project, status, priority, date and end date consistent everywhere. Projects can add typed fields and define statuses. Each status maps to Not started, In progress or Done for global filtering and agent summaries. For example, Shipped counts as Done.
 - Preserve unmatched properties on reassignment. If a destination lacks a compatible status, require an explicit choice before changing anything. MCP returns the available choices. Keep existing unset and unfamiliar values visible.
 - Existing tasks start in Inbox without bulk edits, inferred assignments or file moves. Keep folder selection optional and retain existing storage defaults. Never delete task notes when a project is removed. Keep unresolved references discoverable and recoverable.
+- Any note can hold tasks. Its **Add task** button makes it a project and opens the new-task form in one step; there is no separate "Use as project" step. The note's own conversion to a task is labeled **Turn into task**. The interface keeps the word "project" (decided 2026-12-12).
+- Membership is a relation by stable ID, like a Notion relation property, never the folder. Folders only decide storage; a task created from a note's list defaults to a subfolder named after that note (`Clients/Acme Launch` → `Clients/Acme Launch/`), which the form can change. Other entry points keep their defaults and existing tasks are never moved.
 - Preserve note IDs, Markdown, arbitrary properties, wikilinks, backlinks, search indexes and drafts. Reject stale conflicting writes without losing either change. Apply existing Notes permissions to every interface.
 
 ## Implementation approach
@@ -33,11 +35,15 @@ Use the same validation for task changes made through generic note writes, drawe
 - [x] **2. Unify properties and workflows.** Depends on 1. Share field controls across creation, drawer and full note editing, including conversion of an ordinary note to a task. Add project fields, status choices, global mappings and explicit reassignment. Prefill project and default status from context. Inbox creation needs only a title. Reuse loaded definitions.
   - **Check** two projects with distinct workflows and custom fields. Confirm Shipped counts as Done. Cancel an incompatible move and verify no changes. Retry with a chosen status and verify unmatched values survive. Check date ranges, custom values and unsaved-close protection.
   - **Verified locally** 2026-12-12 with `tests/project-workflows.test.ts` plus schema-guard and MCP tests (11/11), the new Tasks Playwright workflow flow (tasks and editor specs 15/15), typecheck, lint and MCP stdio. Codex Astra 6.3 review: 7 findings, all fixed. Full Node run 679/698. The 19 failures are host-only: 17 installer/updater (`flock`) and 2 automatic-memory setup, which also fail on unchanged HEAD. Calendar touch-drag still fails intermittently, also on HEAD. The live check on localhost:3000 was blocked by login.
-- [ ] **3. Build the Tasks workspace.** Depends on 2. Add All Tasks, Inbox, All Notes and project navigation. Share filtered results between the project note and Tasks. Provide a sortable table and Kanban with incremental card loading, column-based creation and accessible status changes. Preserve filters and update affected rows, columns and counts after edits.
+- [x] **3. Build the Tasks workspace.** Depends on 2. Add All Tasks, Inbox, All Notes and project navigation. Share filtered results between the project note and Tasks. Provide a sortable table and Kanban with incremental card loading, column-based creation and accessible status changes. Preserve filters and update affected rows, columns and counts after edits.
   - **Check** create and move a card, change it in the table, reload and compare both views with the note. Verify project isolation, empty columns, pagination, mobile controls and recovery from a rejected move. A global group with multiple possible destination statuses must prompt for the exact choice.
-- [ ] **4. Connect Calendar and search.** Depends on 2 and 3. Reuse project filters, task controls and date defaults. Preserve all-notes browsing, Calendar range editing and optional folder narrowing. Apply type, project, status and priority filters before search limits.
+  - **Verified locally** 2026-12-12 with `tests/task-query.test.ts` plus task, schema-guard and MCP tests, the new Tasks board/table Playwright flow (tasks spec 5/5; with editor, orbs and calendar 35/36, only the known Calendar touch flake), typecheck, lint and MCP stdio. Codex Astra 6.3 review: 10 findings, all fixed. Full Node run 680/699, same 19 host-only failures. Live check in the logged-in localhost:3000 tab: project board move via status select, global drag moved directly or prompted for Live vs Shipped, custom field kept, project note table matched; fixtures trashed afterwards.
+- [x] **4. Connect Calendar and search.** Depends on 2 and 3. Reuse project filters, task controls and date defaults. Preserve all-notes browsing, Calendar range editing and optional folder narrowing. Apply type, project, status and priority filters before search limits.
   - **Check** find one task in different views after moving its folder. Verify ordinary dated notes, undated tasks, overlapping ranges, Calendar creation, drag and resize, and matching search results beyond the first unfiltered page.
-- [ ] **5. Complete agent management and release checks.** Depends on 1–4. Expose bounded `list_projects`, `get_project`, `list_tasks`, `get_task`, `create_task`, `update_task`, `move_task` and `get_task_overview`. Include exact and grouped statuses, priority, dates, project fields and completion filters. Document tools and retain generic note compatibility.
+  - **Verified locally** 2026-12-12 with `tests/task-query.test.ts` (ranges, ordinary and undated notes, moved task, impossible dates) and `tests/search-query.test.ts` (qualifiers, filters before the 50-row limit, bounded property-only search), typecheck, lint and MCP stdio. Playwright Calendar, Tasks and command palette 17/18 with a new project-filter, moved-task, month-paging and search flow; the touch long-press test also fails 4/4 with HEAD's Calendar files. Codex Astra 6.3 review: 6 important findings and 4 smaller ones fixed; the read/write race on optimistic Calendar moves is pre-existing and left open. Full Node run 682/701, same 19 host-only failures. Live check on localhost:3000: a month loads three months of filtered notes (about 1 KB), and the closed drawer no longer fetches every note; the shared sidebar still does.
+- [ ] **4b. Add tasks from any note.** Depends on 3. Replace "Use as project" with **Add task**, which enables the project and opens the new-task form. Rename "Make task" to **Turn into task**. Default the folder of a task created from a project's list or board to `<project folder>/<project title>` with the Tasks-subfolder option off; Tasks, Calendar and Inbox creation keep their current defaults.
+  - **Check** on an ordinary note in a folder: Add task opens the form with the project prefilled and the note-named folder; saving shows the task in the note's list, in Tasks under the project and in Calendar when dated, with the note's Markdown and properties unchanged. Cancelling the first form still leaves the note's (empty) task list. A note at the vault root defaults to `<title>/`. Turn into task still converts the note. Playwright tasks spec plus typecheck and lint.
+- [ ] **5. Complete agent management and release checks.** Depends on 1–4b. Expose bounded `list_projects`, `get_project`, `list_tasks`, `get_task`, `create_task`, `update_task`, `move_task` and `get_task_overview`. Include exact and grouped statuses, priority, dates, project fields and completion filters. Document tools and retain generic note compatibility.
   - **Check** run the completion scenario through local and remote MCP. Compare overdue, upcoming and unfinished counts with the UI. Verify denied, malformed, stale and incompatible requests leave no partial writes. Repeat the performance checks and record before/after results.
 
 ## Performance checks throughout
@@ -58,6 +64,22 @@ Local warm medians of seven calls, with 20% tasks and 10% dated notes in the bas
 | 10,000 | 7.397 ms | 2,040,337 bytes | 7.348 ms |
 
 In a separate fixture at the same totals with two project notes, the 50-row Inbox and project queries used `idx_task_project` and took 0.06–0.07 ms. Responses were about 6.8 KB and 8.5 KB respectively. Global Tasks and the drawer's wikilink suggestions still fetch all note summaries. Recheck those paths during the workspace changes.
+
+### Slice 3 measurements
+
+Same machine and medians of seven warm calls. The fixture has 20% tasks, 10% dated notes, a 4% "Big" project and a 0.25% "Small" project. Each response is one bounded page, not the whole vault.
+
+| Query | 1,000 notes | 10,000 notes |
+| --- | ---: | ---: |
+| All tasks, 50 rows | 0.45 ms, 13.2 KB | 1.61 ms, 13.3 KB |
+| All tasks by date | 0.43 ms, 13.9 KB | 2.44 ms, 14.1 KB |
+| Inbox, 50 rows | 0.24 ms, 12.2 KB | 1.68 ms, 12.3 KB |
+| All notes, 50 rows | 0.39 ms, 9.8 KB | 2.70 ms, 10.0 KB |
+| Big / small project page | 0.56 / 0.26 ms | 1.62 / 1.73 ms, 16.6 / 9.0 KB |
+| Global Done column, 20 cards | 0.40 ms, 5.6 KB | 3.42 ms, 5.7 KB |
+| Column counts | 0.29 ms, 32 B | 2.54 ms, 35 B |
+
+Project queries use `idx_task_project` with a temporary sort for `title COLLATE NOCASE`. A board status change sends one PATCH and then reloads only the visible pages and counts. It does not fetch the vault.
 
 ## Verification during implementation
 

@@ -30,12 +30,14 @@ function spanLanes(notes: DatedNote[]) {
     });
 }
 
-export function DatedNotesCalendar({ notes, selected, selectedEnd, onSelect, onOpenNote, onReschedule, onDuplicate, compact = false }: {
+export function DatedNotesCalendar({ notes, selected, selectedEnd, onSelect, onMonthChange, onOpenNote, onReschedule, onDuplicate, compact = false }: {
   notes: NoteSummary[];
   selected: string;
   /** Inclusive end of the current Note's range, highlighted as a band. */
   selectedEnd?: string;
   onSelect: (date: string) => void;
+  /** Called when the shown month changes by navigation. */
+  onMonthChange?: (month: Date) => void;
   /** Open a span pill in place; without it, pills link to the Note page. */
   onOpenNote?: (id: string) => void;
   /** Enables dragging pills to move or resize their range. */
@@ -45,7 +47,11 @@ export function DatedNotesCalendar({ notes, selected, selectedEnd, onSelect, onO
   compact?: boolean;
 }) {
   const selectedDate = noteDateToDate(selected);
-  const [month, setMonth] = useState(selectedDate);
+  const [month, setShownMonth] = useState(selectedDate);
+  const setMonth = (next: Date) => {
+    setShownMonth(next);
+    onMonthChange?.(next);
+  };
   const { drag, start, isDragClick } = useRangeDrag(
     (id, range, copy) => copy ? onDuplicate?.(id, range) : onReschedule?.(id, range),
     Boolean(onDuplicate),
@@ -82,7 +88,7 @@ export function DatedNotesCalendar({ notes, selected, selectedEnd, onSelect, onO
   const [previousSelected, setPreviousSelected] = useState(selected);
   if (previousSelected !== selected) {
     setPreviousSelected(selected);
-    setMonth(selectedDate);
+    setShownMonth(selectedDate);
   }
 
   // Full-bleed month grid: columns share the pane width, week tracks share the

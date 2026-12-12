@@ -53,8 +53,10 @@ async function readJson<T>(response: Response): Promise<T> {
 }
 
 /** Half-screen task form + rich-text body. `noteId` null starts a new task on `date` ("" = undated). */
-export function TaskDrawer({ open, noteId, date, projectId = "", onOpenChange }: {
+export function TaskDrawer({ open, noteId, date, projectId = "", status, onOpenChange }: {
   projectId?: string;
+  /** Starting status for a new task; the context workflow's first status when omitted. */
+  status?: string;
   open: boolean;
   noteId: string | null;
   date: string;
@@ -69,6 +71,7 @@ export function TaskDrawer({ open, noteId, date, projectId = "", onOpenChange }:
   const [savingOnClose, setSavingOnClose] = useState(false);
 
   useEffect(() => {
+    if (!open) return;
     let current = true;
     Promise.all([
       fetch("/api/properties").then((r) => readJson<{ properties: PropertyDef[] }>(r)),
@@ -84,7 +87,7 @@ export function TaskDrawer({ open, noteId, date, projectId = "", onOpenChange }:
       if (current) setLoadError(error instanceof Error ? error.message : "Could not load the task");
     });
     return () => { current = false; };
-  }, [noteId]);
+  }, [noteId, open]);
 
   async function requestOpenChange(next: boolean) {
     if (next) return onOpenChange(true);
@@ -124,6 +127,7 @@ export function TaskDrawer({ open, noteId, date, projectId = "", onOpenChange }:
         ) : (
           <TaskCreateForm
             projectId={projectId}
+            status={status}
             date={date}
             lookups={lookups}
             guardRef={createGuardRef}
@@ -150,8 +154,9 @@ export function TaskDrawer({ open, noteId, date, projectId = "", onOpenChange }:
   );
 }
 
-function TaskCreateForm({ date, projectId, lookups, guardRef, onCreated, onCancel }: {
+function TaskCreateForm({ date, projectId, status: requestedStatus, lookups, guardRef, onCreated, onCancel }: {
   projectId: string;
+  status?: string;
   date: string;
   lookups: TaskLookups;
   guardRef: RefObject<CreateGuard | null>;
@@ -160,7 +165,7 @@ function TaskCreateForm({ date, projectId, lookups, guardRef, onCreated, onCance
 }) {
   const [initialProps] = useState(() => {
     const props: NoteProperties = { type: "task" };
-    const status = defaultStatus(lookups, projectId);
+    const status = requestedStatus ?? defaultStatus(lookups, projectId);
     if (projectId) props.task_project_id = projectId;
     if (date) props.date = date;
     if (status) props.status = status;

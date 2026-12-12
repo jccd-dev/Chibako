@@ -26,7 +26,7 @@ export interface TreeFilterView {
  */
 export function useTreeFilter(filter: string, notes: { id: string; folder: string }[], folders: string[]) {
   const parsed = useMemo(() => parseSearchQuery(filter), [filter]);
-  const typed = parsed.folder !== undefined && !parsed.text.trim() ? parsed.folder : null;
+  const typed = parsed.folder !== undefined && !parsed.text.trim() && !parsed.properties && !parsed.project ? parsed.folder : null;
   // Folder names match regardless of case, like the search route; show the real path.
   const focus = typed === null ? null : folders.find((f) => f.toLowerCase() === typed.toLowerCase()) ?? typed;
   // A bare `folder:` filter needs no search; the tree already holds the subtree.

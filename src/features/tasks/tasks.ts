@@ -1,34 +1,176 @@
 import { getDb } from "../../lib/db";
-import { getNote, updateNote } from "../../lib/notes";
+import type { NoteProperties } from "../../lib/markdown";
+import { getNote, NOTE_SUMMARY_COLUMNS, toSummary, updateNote } from "../../lib/notes";
 import { NoteInputError } from "../../lib/note-errors";
 import { getPropertyDefs } from "../../lib/properties";
+import { datedNotes, type DatedNote } from "../calendar/note-dates";
 import { isTask } from "../calendar/task-folder";
 import { listProjects } from "./projects";
-import { statusGroup, taskStatuses, type StatusGroup } from "./workflow";
+import { STATUS_GROUP_LABELS, statusGroup, taskStatuses, type StatusGroup, type TaskStatus } from "./workflow";
 
-interface TaskRow {
+export const TASK_VIEWS = ["all", "inbox", "notes"] as const;
+export const TASK_SORTS = ["title", "status", "priority", "date", "folder", "updated"] as const;
+
+export interface TaskQuery {
+  /** All tasks, unassigned tasks or every note. Ignored when `project` is set. */
+  view: (typeof TASK_VIEWS)[number];
+  project?: string;
+  folder?: string;
+  status?: string[];
+  priority?: string[];
+  /** A board column: a project status in a project, a status group elsewhere. */
+  column?: string;
+  /** The catch-all column: no status, or one outside the columns. */
+  other?: boolean;
+  sort?: (typeof TASK_SORTS)[number];
+  dir?: "asc" | "desc";
+  limit?: number;
+  offset?: number;
+}
+
+export interface TaskResult {
   id: string;
   title: string;
   folder: string;
-  status: string | null;
+  properties: NoteProperties;
   project_id: string | null;
-  content_revision: number;
   status_group: StatusGroup | null;
+  content_revision: number;
+  updated_at: number;
 }
 
-export function listTasks(projectId: string | null | undefined, limit = 50, offset = 0): { tasks: TaskRow[]; more: boolean } {
-  const filter = projectId === undefined ? "" : "AND json_extract(properties, '$.task_project_id') IS ?";
-  const rows = getDb().prepare(`SELECT id, title, folder, content_revision,
-    json_extract(properties, '$.status') AS status, json_extract(properties, '$.task_project_id') AS project_id
-    FROM notes WHERE deleted_at IS NULL AND json_valid(properties) AND lower(json_extract(properties, '$.type')) = 'task' ${filter}
-    ORDER BY title, id LIMIT ? OFFSET ?`).all(...(projectId === undefined ? [] : [projectId]), limit + 1, offset) as Omit<TaskRow, "status_group">[];
+const TASK = "lower(json_extract(properties, '$.type')) = 'task'";
+const PROJECT = "json_extract(properties, '$.task_project_id')";
+const STATUS = "json_extract(properties, '$.status')";
+/** The workflow key a row resolves to: its active project, else the vault statuses. */
+const WORKFLOW_KEY = `CASE WHEN ${PROJECT} IN (SELECT key FROM json_each(:workflows)) THEN ${PROJECT} ELSE 'inbox' END`;
+/** True when the row's status is one of the statuses listed for its workflow in the named parameter. */
+const statusIn = (param: string) => `EXISTS (SELECT 1 FROM json_each(:${param}) w, json_each(w.value) s WHERE w.key = ${WORKFLOW_KEY} AND s.value = ${STATUS})`;
+
+const prop = (key: string) => `json_extract(properties, '$.${key}')`;
+
+type Workflows = Map<string, TaskStatus[]>;
+
+function workflows() {
   const defs = getPropertyDefs();
-  const workflows = new Map(listProjects().map((p) => [p.id, taskStatuses(p, defs)]));
-  const inbox = taskStatuses(null, defs);
-  const tasks = rows.slice(0, limit).map((row) => ({
-    ...row, status_group: statusGroup((row.project_id && workflows.get(row.project_id)) || inbox, row.status),
-  }));
+  const map: Workflows = new Map(listProjects().map((p) => [p.id, taskStatuses(p, defs)]));
+  map.set("inbox", taskStatuses(null, defs));
+  return { map, defs, of: (projectId: unknown) => map.get(typeof projectId === "string" && map.has(projectId) ? projectId : "inbox")! };
+}
+
+/** Status names per workflow key that pass `keep`; only the project's own workflow inside a project. */
+function statusesWhere(map: Workflows, query: TaskQuery, keep: (status: TaskStatus) => boolean): string {
+  const entries: Array<[string, TaskStatus[]]> = query.project ? [[query.project, map.get(query.project) ?? map.get("inbox")!]] : [...map];
+  return JSON.stringify(Object.fromEntries(entries.map(([key, statuses]) => [key, statuses.filter(keep).map((s) => s.name)])));
+}
+
+/** Filters shared by pages and counts. Outside a project, a status filter that names a group label matches the whole group. */
+function scope(query: TaskQuery, map: Workflows) {
+  const where = ["deleted_at IS NULL", "json_valid(properties)"];
+  const args: Record<string, unknown> = { workflows: JSON.stringify(Object.fromEntries(map)) };
+  if (query.project) {
+    where.push(TASK, `${PROJECT} = :project`);
+    args.project = query.project;
+  }
+  else if (query.view === "inbox") where.push(TASK, `${PROJECT} IS NULL`);
+  else if (query.view === "all") where.push(TASK);
+  if (query.folder) {
+    where.push("(folder = :folder OR substr(folder, 1, length(:folder) + 1) = :folder || '/')");
+    args.folder = query.folder;
+  }
+  if (query.status?.length) {
+    const wanted = new Set(query.status.map((v) => v.toLowerCase()));
+    where.push(`(lower(coalesce(${STATUS}, '')) IN (SELECT lower(value) FROM json_each(:status)) OR ${statusIn("statusGroups")})`);
+    args.status = JSON.stringify(query.status);
+    args.statusGroups = statusesWhere(map, query, (s) => !query.project && s.group !== null && wanted.has(STATUS_GROUP_LABELS[s.group].toLowerCase()));
+  }
+  if (query.priority?.length) {
+    where.push(`lower(${prop("priority")}) IN (SELECT lower(value) FROM json_each(:priority))`);
+    args.priority = JSON.stringify(query.priority);
+  }
+  return { where, args };
+}
+
+function order(query: TaskQuery, priorities: string[]) {
+  const dir = query.dir === "desc" ? "DESC" : "ASC";
+  const expr = {
+    title: "title COLLATE NOCASE",
+    status: `nullif(${STATUS}, '') COLLATE NOCASE`,
+    priority: `(SELECT key FROM json_each(:priorities) WHERE lower(value) = lower(${prop("priority")}))`,
+    date: `nullif(${prop("date")}, '')`,
+    folder: "folder COLLATE NOCASE",
+    updated: "updated_at",
+  }[query.sort ?? "title"];
+  return { sql: `ORDER BY ${expr} IS NULL, ${expr} ${dir}, title COLLATE NOCASE, id`, priorities: JSON.stringify(priorities) };
+}
+
+/** One page of tasks (or notes) filtered, sorted and paginated in SQLite, with a deterministic order. */
+export function queryTasks(query: TaskQuery): { tasks: TaskResult[]; more: boolean } {
+  const { map, defs, of } = workflows();
+  const { where, args } = scope(query, map);
+  if (query.other) {
+    where.push(`NOT ${statusIn("column")}`);
+    args.column = statusesWhere(map, query, (s) => Boolean(query.project) || s.group !== null);
+  } else if (query.column) {
+    where.push(statusIn("column"));
+    args.column = statusesWhere(map, query, (s) => query.project ? s.name === query.column : s.group === query.column);
+  }
+  const limit = query.limit ?? 50;
+  const sort = order(query, defs.find((d) => d.name === "priority" && d.type === "select")?.options ?? []);
+  const rows = getDb().prepare(`SELECT id, title, folder, properties, content_revision, updated_at FROM notes
+    WHERE ${where.join(" AND ")} ${sort.sql} LIMIT :limit OFFSET :offset`).all({
+    ...args, priorities: sort.priorities, limit: limit + 1, offset: query.offset ?? 0,
+  }) as Array<Omit<TaskResult, "properties" | "project_id" | "status_group"> & { properties: string }>;
+  const tasks = rows.slice(0, limit).map((row) => {
+    const properties = JSON.parse(row.properties) as NoteProperties;
+    const projectId = typeof properties.task_project_id === "string" ? properties.task_project_id : null;
+    return { ...row, properties, project_id: projectId, status_group: statusGroup(of(projectId), properties.status) };
+  });
   return { tasks, more: rows.length > limit };
+}
+
+/** Item counts per board column under the same filters, ignoring pagination and the column itself. */
+export function countTaskColumns(query: TaskQuery): { columns: Record<string, number>; other: number } {
+  const { map, of } = workflows();
+  const { where, args } = scope(query, map);
+  const rows = getDb().prepare(`SELECT ${PROJECT} AS project_id, ${STATUS} AS status, count(*) AS n FROM notes
+    WHERE ${where.join(" AND ")} GROUP BY 1, 2`).all(args) as Array<{ project_id: unknown; status: unknown; n: number }>;
+  const columns = new Map<string, number>();
+  let other = 0;
+  for (const row of rows) {
+    const statuses = of(row.project_id);
+    const key = query.project ? statuses.find((s) => s.name === row.status)?.name : statusGroup(statuses, row.status);
+    if (key) columns.set(key, (columns.get(key) ?? 0) + row.n);
+    else other += row.n;
+  }
+  return { columns: Object.fromEntries(columns), other };
+}
+
+const CALENDAR_LIMIT = 2000;
+
+/** Dated notes under the same filters whose date or range overlaps `from`..`to` (inclusive), capped. */
+export function queryDatedNotes(query: TaskQuery, from: string, to: string): { notes: DatedNote[]; more: boolean } {
+  const { map } = workflows();
+  const { where, args } = scope(query, map);
+  const date = prop("date"), end = prop("end_date");
+  // date() normalizes impossible days such as 02-31, so only real dates equal themselves.
+  where.push(`date(${date}) = ${date}`, `${date} <= :to`,
+    `max(${date}, CASE WHEN date(${end}) = ${end} THEN ${end} ELSE ${date} END) >= :from`);
+  const rows = getDb().prepare(`SELECT ${NOTE_SUMMARY_COLUMNS} FROM notes WHERE ${where.join(" AND ")}
+    ORDER BY ${date}, id LIMIT :limit`).all({ ...args, from, to, limit: CALENDAR_LIMIT + 1 }) as Array<Record<string, unknown>>;
+  return { notes: datedNotes(rows.slice(0, CALENDAR_LIMIT).map(toSummary)), more: rows.length > CALENDAR_LIMIT };
+}
+
+export function listTasks(projectId: string | null | undefined, limit = 50, offset = 0) {
+  const { tasks, more } = projectId
+    ? queryTasks({ view: "all", project: projectId, limit, offset })
+    : queryTasks({ view: projectId === null ? "inbox" : "all", limit, offset });
+  return {
+    tasks: tasks.map(({ id, title, folder, properties, project_id, content_revision, status_group }) => ({
+      id, title, folder, status: typeof properties.status === "string" ? properties.status : null, project_id, content_revision, status_group,
+    })),
+    more,
+  };
 }
 
 export function updateTaskStatus(id: string, status: string, revision: number): { id: string; status: string; content_revision: number } {

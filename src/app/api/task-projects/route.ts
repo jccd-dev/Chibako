@@ -2,21 +2,16 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api";
 import { configureProject, enableProject, getProject, listProjects } from "@/features/tasks/projects";
 import { projectConfigSchema } from "@/features/tasks/project-config";
-import { listTasks } from "@/features/tasks/tasks";
 
-const query = z.object({
-  project: z.union([z.string().uuid(), z.literal("inbox")]).optional(),
-  offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
-}).strict();
+const query = z.object({ project: z.string().uuid().optional() }).strict();
 
 export const GET = withAuth("notes:read", async (req) => {
   const parsed = query.safeParse(Object.fromEntries(req.nextUrl.searchParams));
   if (!parsed.success) return Response.json({ error: "Invalid project query" }, { status: 400 });
-  const { project, offset } = parsed.data;
+  const { project } = parsed.data;
   if (!project) return Response.json({ projects: listProjects() });
-  const choice = project === "inbox" ? null : getProject(project);
-  if (project !== "inbox" && !choice) return Response.json({ enabled: false });
-  return Response.json({ enabled: true, project: choice, ...listTasks(project === "inbox" ? null : project, 50, offset) });
+  const choice = getProject(project);
+  return Response.json(choice ? { enabled: true, project: choice } : { enabled: false });
 });
 
 export const POST = withAuth("notes:write", async (req) => {

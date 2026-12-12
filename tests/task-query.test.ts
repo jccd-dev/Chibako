@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { getDb } from "../src/lib/db";
+import { createNote, updateNote } from "../src/lib/notes";
+import { configureProject, enableProject } from "../src/features/tasks/projects";
+import { countTaskColumns, queryDatedNotes, queryTasks, type TaskQuery } from "../src/features/tasks/tasks";
+
+const vault = mkdtempSync(join(tmpdir(), "chibako-task-query-"));
+process.env.CHIBAKO_DATA_DIR = vault;
+
+after(() => {
+  getDb().close();
+  rmSync(vault, { recursive: true, force: true });
+});
+
+const titles = (query: TaskQuery) => queryTasks(query).tasks.map((t) => t.title);
+
+test("task views filter, sort, page and count in SQLite", () => {
+  const release = createNote({ title: "Release" });
+  const other = createNote({ title: "Other" });
+  enableProject(release.id);
+  enableProject(other.id);
+  createNote({ title: "c legacy", folder: "Work", properties: { type: "task", task_project_id: release.id, status: "Not started" } });
+  configureProject(release.id, {
+    statuses: [{ name: "Planned", group: "todo" }, { name: "Shipped", group: "done" }, { name: "Live", group: "done" }], fields: [],
+  }, 1);
+  const task = (title: string, properties: Record<string, string>, folder = "Work") =>
+    createNote({ title, folder, properties: { type: "task", ...properties } });
+  task("a ship", { task_project_id: release.id, status: "Shipped", priority: "Low" });
+  task("b plan", { task_project_id: release.id, status: "Planned", priority: "High", date: "2026-02-01" }, "Workshop");
+  task("d inbox", { status: "Done", date: "2026-01-01" });
+  task("e other", { task_project_id: other.id, status: "In progress" });
+  createNote({ title: "f note", folder: "Work/Sub", properties: { status: "Done" } });
+
+  assert.deepEqual(titles({ view: "all" }), ["a ship", "b plan", "c legacy", "d inbox", "e other"]);
+  assert.deepEqual(titles({ view: "inbox" }), ["d inbox"]);
+  assert.deepEqual(titles({ view: "notes", folder: "Work" }), ["a ship", "c legacy", "d inbox", "e other", "f note"]);
+  assert.deepEqual(titles({ view: "all", project: release.id }), ["a ship", "b plan", "c legacy"]);
+  assert.deepEqual(titles({ view: "all", project: other.id }), ["e other"]);
+
+  assert.deepEqual(titles({ view: "all", column: "done" }), ["a ship", "d inbox"]);
+  assert.deepEqual(titles({ view: "all", other: true }), ["c legacy"]);
+  assert.deepEqual(titles({ view: "all", project: release.id, column: "Planned" }), ["b plan"]);
+  assert.deepEqual(titles({ view: "all", project: release.id, other: true }), ["c legacy"]);
+  assert.deepEqual(countTaskColumns({ view: "all" }), { columns: { done: 2, todo: 1, doing: 1 }, other: 1 });
+  assert.deepEqual(countTaskColumns({ view: "all", project: release.id }), { columns: { Shipped: 1, Planned: 1 }, other: 1 });
+  assert.deepEqual(countTaskColumns({ view: "all", status: ["done"] }), { columns: { done: 2 }, other: 0 });
+
+  assert.deepEqual(titles({ view: "all", sort: "priority", dir: "desc" }), ["b plan", "a ship", "c legacy", "d inbox", "e other"]);
+  assert.deepEqual(titles({ view: "all", sort: "date" }), ["d inbox", "b plan", "a ship", "c legacy", "e other"]);
+  assert.deepEqual(titles({ view: "all", status: ["Done"] }), ["a ship", "d inbox"]);
+  assert.deepEqual(titles({ view: "all", project: release.id, status: ["shipped"] }), ["a ship"]);
+  assert.deepEqual(titles({ view: "all", project: release.id, status: ["Done"] }), []);
+
+  const pages = [0, 2, 4].flatMap((offset) => titles({ view: "notes", sort: "updated", limit: 2, offset }));
+  assert.deepEqual(new Set(pages).size, pages.length);
+  assert.equal(queryTasks({ view: "notes", limit: 7 }).more, true);
+  assert.equal(queryTasks({ view: "notes", limit: 8 }).more, false);
+  assert.deepEqual(queryTasks({ view: "all", column: "done" }).tasks.map((t) => t.status_group), ["done", "done"]);
+});
+
+test("calendar ranges overlap the period, keep ordinary notes and follow moved tasks", () => {
+  const project = createNote({ title: "Calendar project" });
+  enableProject(project.id);
+  const span = createNote({ title: "Span", folder: "A", properties: { type: "task", task_project_id: project.id, date: "2026-03-28", end_date: "2026-04-02" } });
+  createNote({ title: "Meeting", folder: "B", properties: { date: "2026-04-10" } });
+  createNote({ title: "Undated task", folder: "A", properties: { type: "task", task_project_id: project.id } });
+  createNote({ title: "Bad date", properties: { date: "2026-02-31" } });
+  createNote({ title: "Bad end", properties: { date: "2026-01-01", end_date: "2026-02-31" } });
+  createNote({ title: "Later", properties: { date: "2026-05-01" } });
+  const dated = (query: TaskQuery, from = "2026-04-01", to = "2026-04-30") =>
+    queryDatedNotes(query, from, to).notes.map((n) => `${n.title} ${n.date}..${n.endDate}`);
+
+  assert.deepEqual(dated({ view: "notes" }), ["Span 2026-03-28..2026-04-02", "Meeting 2026-04-10..2026-04-10"]);
+  assert.deepEqual(dated({ view: "all", project: project.id }), ["Span 2026-03-28..2026-04-02"]);
+  assert.deepEqual(dated({ view: "notes" }, "2026-02-15", "2026-03-05"), []);
+  updateNote(span.id, { folder: "Moved/Deep" });
+  assert.deepEqual(dated({ view: "all", project: project.id, folder: "Moved" }), ["Span 2026-03-28..2026-04-02"]);
+  assert.deepEqual(dated({ view: "notes", folder: "A" }), []);
+});

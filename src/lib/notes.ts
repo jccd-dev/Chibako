@@ -63,7 +63,7 @@ export interface NoteLink {
   target_id: string | null;
 }
 
-const NOTE_SUMMARY_COLUMNS = `id, title, folder, kind, created_at, updated_at, deleted_at, is_pinned, properties`;
+export const NOTE_SUMMARY_COLUMNS = `id, title, folder, kind, created_at, updated_at, deleted_at, is_pinned, properties`;
 
 function parsePropsColumn(raw: unknown): NoteProperties {
   if (typeof raw !== "string" || !raw) return {};
@@ -75,7 +75,7 @@ function parsePropsColumn(raw: unknown): NoteProperties {
   }
 }
 
-function toSummary(row: Record<string, unknown>): NoteSummary {
+export function toSummary(row: Record<string, unknown>): NoteSummary {
   const { properties, ...rest } = row;
   return { ...rest, properties: parsePropsColumn(properties) } as unknown as NoteSummary;
 }
@@ -337,22 +337,26 @@ export interface SearchResult extends NoteSummary {
   score: number;
 }
 
-/** Does a note's property match? Scalars compare as strings; arrays match if any item matches. */
-function matchProperty(props: NoteProperties, key: string, value: string): boolean {
-  const prop = props[key];
-  if (prop === undefined) return false;
-  const values = Array.isArray(prop) ? prop : [prop];
-  const needle = value.toLowerCase();
-  return values.some((v) => String(v).toLowerCase().includes(needle));
-}
-
 export interface PropertyFilter {
   key: string;
-  value: string;
+  /** Contained text, or with `exact` the whole value (any of a list); case-insensitive. */
+  value: string | string[];
+  exact?: boolean;
+}
+
+/** Does a note's property match? Scalars compare as strings; arrays match if any item matches. */
+function matchProperty(props: NoteProperties, { key, value, exact }: PropertyFilter): boolean {
+  const prop = props[key];
+  if (prop === undefined) return false;
+  const needles = (Array.isArray(value) ? value : [value]).map((v) => v.toLowerCase());
+  return (Array.isArray(prop) ? prop : [prop]).some((v) => {
+    const text = String(v).toLowerCase();
+    return needles.some((needle) => exact ? text === needle : text.includes(needle));
+  });
 }
 
 export function filterByProperties<T extends NoteSummary>(notes: T[], filters: PropertyFilter[]): T[] {
-  return filters.length ? notes.filter((n) => filters.every((f) => matchProperty(n.properties, f.key, f.value))) : notes;
+  return filters.length ? notes.filter((n) => filters.every((f) => matchProperty(n.properties, f))) : notes;
 }
 
 // anyTerm: natural-sentence queries (recall) match notes containing any term, ranked by bm25; UI search keeps all-terms.
@@ -371,33 +375,37 @@ export function searchNotes(query: string, propertyFilters: PropertyFilter[] = [
   // The 60-char slice can land on whitespace and leave empty terms; a bare `*`
   // is an FTS5 syntax error, so drop empties before building the MATCH query.
   const terms = clean.split(/\s+/).filter((t) => t && (!options.anyTerm || t.length > 1)).slice(0, options.anyTerm ? 24 : undefined);
+  const folder = options.folder ? normalizeFolder(options.folder) : "";
   if (!terms.length && propertyFilters.length) {
     // Property-only filter: skip FTS and scan the property cache directly.
-    return filterByProperties(listNotes(), propertyFilters).map((n) => ({ ...n, snippet: "", score: 0 }));
+    return filterByProperties(listNotes(), propertyFilters)
+      .filter((n) => !folder || n.folder.toLowerCase() === folder.toLowerCase() || n.folder.toLowerCase().startsWith(`${folder.toLowerCase()}/`))
+      .slice(0, 50)
+      .map((n) => ({ ...n, snippet: "", score: 0 }));
   }
   if (!terms.length) return [];
   // Quoting keeps hyphens and FTS keywords (AND/OR/NOT/NEAR) literal.
   const match = terms.map((t) => `"${t}"*`).join(options.anyTerm ? " OR " : " AND ");
   const q = options.titleOnly ? `title : (${match})` : match;
-  // Folder scope is part of the query so the 50-row limit applies inside it.
-  const folder = options.folder ? normalizeFolder(options.folder) : "";
+  // Folder, trash and property filters are part of the query so the 50-row limit applies after them.
+  if (propertyFilters.length) db.function("note_properties_match", (raw: unknown) => {
+    const props = parsePropsColumn(raw);
+    return propertyFilters.every((f) => matchProperty(props, f)) ? 1 : 0;
+  });
   const rows = db
     .prepare(`
       SELECT id, bm25(notes_fts, 0.0, 2.0, 1.0, 0.5) AS score, snippet(notes_fts, 2, '<mark>', '</mark>', '…', 14) AS snippet
       FROM notes_fts
       WHERE notes_fts MATCH ?${folder ? " AND (folder = ? COLLATE NOCASE OR lower(substr(folder, 1, length(?) + 1)) = lower(? || '/'))" : ""}
+        AND EXISTS (SELECT 1 FROM notes n WHERE n.id = notes_fts.id AND n.deleted_at IS NULL${propertyFilters.length ? " AND note_properties_match(n.properties)" : ""})
       ORDER BY score LIMIT 50
     `)
     .all(q, ...(folder ? [folder, folder, folder] : [])) as Array<{ id: string; score: number; snippet: string }>;
   const byId = new Map<string, NoteSummary>(listNotes().map((n) => [n.id, n]));
-  return rows
-    .map((r) => {
-      const summary = byId.get(r.id);
-      if (!summary) return null;
-      return { ...summary, snippet: r.snippet, score: r.score };
-    })
-    .filter(Boolean)
-    .filter((r) => propertyFilters.every((f) => matchProperty(r!.properties, f.key, f.value))) as SearchResult[];
+  return rows.flatMap((r) => {
+    const summary = byId.get(r.id);
+    return summary ? [{ ...summary, snippet: r.snippet, score: r.score }] : [];
+  });
 }
 
 /** Notes that mention this note's title in plain text without a [[wikilink]]. */

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { TASK_KEYS } from "./workflow";
 
-const line = z.string().trim().min(1).max(100).regex(/^[^\r\n"\\]+$/, "Labels cannot contain line breaks, quotes or backslashes.");
+const line = z.string().trim().min(1).max(100).regex(/^[^\r\n",\\]+$/, "Labels cannot contain line breaks, quotes, commas or backslashes.");
 
 export const projectConfigSchema = z.object({
   statuses: z.array(z.object({ name: line, group: z.enum(["todo", "doing", "done"]) }).strict()).min(1).max(30),

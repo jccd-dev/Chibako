@@ -12,6 +12,13 @@ test("search query parser reads note: and folder: qualifiers", () => {
   assert.deepEqual(parseSearchQuery("NOTE:alpha FOLDER:/Guides/"), { text: "alpha", folder: "Guides", titleOnly: true });
 });
 
+test("search query parser reads task qualifiers", () => {
+  assert.deepEqual(parseSearchQuery('launch type:task status:Done priority:"Very high" project:"Q3 Release"'), {
+    text: "launch", titleOnly: false, properties: { type: "task", status: "Done", priority: "Very high" }, project: "Q3 Release",
+  });
+  assert.deepEqual(parseSearchQuery("status: x"), { text: "status: x", titleOnly: false });
+});
+
 test("search query parser keeps unknown and empty qualifiers as plain text", () => {
   assert.deepEqual(parseSearchQuery("db:migrate-tenant"), { text: "db:migrate-tenant", titleOnly: false });
   assert.deepEqual(parseSearchQuery("folder: x"), { text: "folder: x", titleOnly: false });
@@ -39,6 +46,16 @@ test("searchNotes scopes to a folder inside the query and matches titles only on
     createNote({ title: "Animals", content: "the quokka smiles" });
     assert.deepEqual(searchNotes("quokka", [], { titleOnly: true }).map((r) => r.id), [titled.id]);
     assert.equal(searchNotes("quokka").length, 2);
+
+    // Property filters apply before the 50-row limit: the only Done match ranks below 60 stronger ones.
+    for (let i = 0; i < 60; i++) createNote({ title: `Okapi ${i}`, content: "okapi okapi", properties: { type: "task", status: "Undone" } });
+    const done = createNote({ title: "Field notes", folder: "Zoo/Deep", content: `okapi ${"filler ".repeat(200)}`, properties: { type: "task", status: "Done" } });
+    const exact = [{ key: "status", value: "done", exact: true }];
+    assert.deepEqual(searchNotes("okapi", exact).map((r) => r.id), [done.id]);
+    assert.equal(searchNotes("okapi", [{ key: "status", value: "done" }]).length, 50, "plain filters still match contained text, up to the limit");
+    assert.deepEqual(searchNotes("", exact, { folder: "zoo" }).map((r) => r.id), [done.id], "property-only search keeps the folder scope");
+    assert.equal(searchNotes("", [{ key: "type", value: "task", exact: true }]).length, 50, "property-only search is bounded too");
+    assert.deepEqual(searchNotes("okapi", [{ key: "status", value: [], exact: true }]), []);
   } finally {
     getDb().close();
     rmSync(vault, { recursive: true, force: true });

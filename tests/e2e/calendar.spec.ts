@@ -183,7 +183,7 @@ test("Calendar creates, edits and filters a task without leaving the page", asyn
 
   const folders = (await (await page.request.get("/api/folders")).json()).folders as string[];
   expect(folders).toContain("Projects/Acme/Tasks");
-  const dated = (await (await page.request.get("/api/calendar")).json()).notes as { id: string; title: string; properties: Record<string, unknown> }[];
+  const dated = (await (await page.request.get(`/api/calendar?from=${day}&to=${day}`)).json()).notes as { id: string; title: string; properties: Record<string, unknown> }[];
   const shipped = dated.find((n) => n.title === `Ship ${suffix}`);
   expect(shipped?.properties.type).toBe("task");
   const shippedNote = (await (await page.request.get(`/api/notes/${shipped?.id}`)).json()).note as { content: string };
@@ -374,4 +374,57 @@ test.describe("on a touch tablet", () => {
     await touchDrag(`${year}-06-13`, 400);
     await expect.poll(() => savedRange(page, id)).toEqual({ date: `${year}-06-13`, end_date: undefined });
   });
+});
+
+test("Calendar filters by project, follows a moved task and search finds undated project tasks", async ({ page }) => {
+  await authenticate(page);
+  const suffix = Date.now();
+  const year = 3000 + suffix % 5000;
+  const day = `${year}-04-02`;
+  const create = async (data: Record<string, unknown>) => {
+    const response = await page.request.post("/api/notes", { data });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).note as { id: string };
+  };
+  const projectTitle = `Cal project ${suffix}`;
+  const project = await create({ title: projectTitle });
+  expect((await page.request.post("/api/task-projects", { data: { id: project.id } })).ok()).toBeTruthy();
+  const task = await create({
+    title: `Span task ${suffix}`, folder: "Cal A",
+    properties: { type: "task", task_project_id: project.id, date: `${year}-03-30`, end_date: `${year}-04-03` },
+  });
+  await create({ title: `Undated task ${suffix}`, folder: "Cal A", properties: { type: "task", task_project_id: project.id } });
+  await createDatedNote(page, { title: `Meeting ${suffix}`, date: day, folder: "Cal B" });
+
+  await page.goto(`/app/calendar?date=${day}`);
+  const list = page.getByTestId("calendar-note-list");
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await page.getByRole("combobox", { name: "Filter by project" }).click();
+  await page.getByRole("option", { name: projectTitle, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`project=${project.id}`));
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list).toContainText(`Span task ${suffix}`);
+  await expect(page.getByRole("button", { name: "Tasks only" })).toBeDisabled();
+
+  expect((await page.request.patch(`/api/notes/${task.id}`, { data: { folder: "Cal Moved" } })).ok()).toBeTruthy();
+  await page.evaluate(() => window.dispatchEvent(new Event("chibako:notes-changed")));
+  await expect(list.getByRole("listitem").filter({ hasText: `Span task ${suffix}` })).toContainText("Cal Moved");
+
+  await page.reload();
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await page.getByRole("combobox", { name: "Filter by project" }).click();
+  await page.getByRole("option", { name: "Any project", exact: true }).click();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  // Paging months away keeps the selected day's list loaded.
+  await page.getByRole("button", { name: "Go to the Next Month" }).click();
+  await page.getByRole("button", { name: "Go to the Next Month" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `June ${year}` })).toBeVisible();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("combobox", { name: "Command palette" }).fill(`project:"${projectTitle}" type:task`);
+  const results = page.locator("#command-results");
+  await expect(results.getByRole("option", { name: new RegExp(`Undated task ${suffix}`) })).toBeVisible();
+  await expect(results.getByRole("option", { name: new RegExp(`Span task ${suffix}`) })).toBeVisible();
+  await expect(results.getByRole("option", { name: new RegExp(`Meeting ${suffix}`) })).toHaveCount(0);
 });
