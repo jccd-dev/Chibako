@@ -103,9 +103,9 @@ function NoteLinks({ items, empty }: { items: { id: string; title: string; sub: 
   );
 }
 
-function DatedRow({ note, today, onOpen }: { note: DatedNote; today: string; onOpen: (id: string) => void }) {
+function DatedRow({ note, today, onOpen, projects }: { note: DatedNote; today: string; onOpen: (id: string) => void; projects: HomeContext["projects"] }) {
   const task = isTask(note);
-  const done = task && isDone(note);
+  const done = task && isDone(note, projects);
   const overdue = task && !done && note.endDate < today;
   const priority = String(note.properties.priority ?? "");
   const scheduledToday = note.date <= today && !overdue;
@@ -234,7 +234,7 @@ export function HomeDashboard({ notes, vault, finance, context }: {
           <CardContent>
             {agenda.length ? (
               <ul>
-                {agenda.slice(0, LIST_LIMIT + 1).map((note) => <DatedRow key={note.id} note={note} today={today} onOpen={openNote} />)}
+                {agenda.slice(0, LIST_LIMIT + 1).map((note) => <DatedRow key={note.id} note={note} today={today} onOpen={openNote} projects={context.projects} />)}
               </ul>
             ) : <p className="py-2 text-sm text-muted-foreground">Nothing scheduled today.</p>}
             {agenda.length > LIST_LIMIT + 1 && <p className="pt-2 text-muted-foreground">and {agenda.length - LIST_LIMIT - 1} more in Tasks</p>}
@@ -249,7 +249,7 @@ export function HomeDashboard({ notes, vault, finance, context }: {
           <CardContent>
             {summary.upcoming.length ? (
               <ul>
-                {summary.upcoming.slice(0, LIST_LIMIT).map((note) => <DatedRow key={note.id} note={note} today={today} onOpen={openNote} />)}
+                {summary.upcoming.slice(0, LIST_LIMIT).map((note) => <DatedRow key={note.id} note={note} today={today} onOpen={openNote} projects={context.projects} />)}
               </ul>
             ) : <p className="py-2 text-sm text-muted-foreground">Nothing scheduled yet.</p>}
             {summary.upcoming.length > LIST_LIMIT && <p className="pt-2 text-muted-foreground">and {summary.upcoming.length - LIST_LIMIT} more in Calendar</p>}

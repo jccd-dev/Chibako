@@ -42,7 +42,9 @@
     ".next/test-builds/browser-auth/types/**/*.ts",
     ".next/test-builds/browser-auth/dev/types/**/*.ts",
     ".next/test-builds/compact-money/types/**/*.ts",
-    ".next/test-builds/compact-money/dev/types/**/*.ts"
+    ".next/test-builds/compact-money/dev/types/**/*.ts",
+    ".next/iso-build/types/**/*.ts",
+    ".next/iso-build/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

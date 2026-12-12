@@ -144,12 +144,8 @@ test("a project note lists its tasks and Inbox offers unassigned tasks", async (
   });
   expect(projectResponse.ok()).toBeTruthy();
   const project = (await projectResponse.json()).note as { id: string };
+  expect((await page.request.post("/api/task-projects", { data: { id: project.id } })).ok()).toBeTruthy();
   await page.goto(`/app/note/${project.id}`);
-  await page.getByRole("button", { name: "Add task" }).click();
-  // Adding the first task makes the note a project and opens the new-task form.
-  await expect(page.getByRole("dialog").getByLabel("Task title")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toBeHidden();
   const projectTasks = page.getByRole("region", { name: "Project tasks" });
   await expect(projectTasks).toBeVisible();
   const taskResponse = await page.request.post("/api/notes", {
@@ -231,11 +227,8 @@ test("project workflows prefill new tasks and require a status choice to move be
     data: { id: research.id, revision: 1, config: { statuses: [{ name: "Question", group: "todo" }, { name: "Answered", group: "done" }], fields: [] } },
   })).ok()).toBeTruthy();
 
+  expect((await page.request.post("/api/task-projects", { data: { id: release.id } })).ok()).toBeTruthy();
   await page.goto(`/app/note/${release.id}`);
-  await page.getByRole("button", { name: "Add task" }).click();
-  await expect(page.getByRole("dialog").getByLabel("Task title")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toBeHidden();
   await page.getByRole("button", { name: "Workflow" }).click();
   const workflow = page.getByRole("dialog", { name: "Project workflow" });
   await workflow.getByLabel("Status 3 name").fill("Shipped");
@@ -248,7 +241,7 @@ test("project workflows prefill new tasks and require a status choice to move be
   const projectTasks = page.getByRole("region", { name: "Project tasks" });
   await projectTasks.getByRole("button", { name: "New task" }).click();
   const drawer = page.getByRole("dialog");
-  await expect(drawer.getByLabel("Task project", { exact: true })).toHaveText(`Projects/Release ${suffix}`);
+  await expect(drawer.getByLabel("Task project", { exact: true })).toHaveText(`Release ${suffix}`);
   await expect(drawer.getByLabel("Task status", { exact: true })).toHaveText("Not started");
   await drawer.getByLabel("Task title").fill(`Ship it ${suffix}`);
   await drawer.getByLabel("Task estimate").fill("3");
@@ -261,14 +254,14 @@ test("project workflows prefill new tasks and require a status choice to move be
   const before = (await (await page.request.get(`/api/notes/${created.id}`)).json()).note;
   expect(before.properties).toMatchObject({ estimate: 3, task_project_id: release.id });
 
-  await chooseTaskOption(page, "Task project", `Projects/Research ${suffix}`);
+  await chooseTaskOption(page, "Task project", `Research ${suffix}`);
   const choose = page.getByRole("alertdialog", { name: "Choose a status" });
   await choose.getByRole("button", { name: "Cancel" }).click();
   await expect(choose).toBeHidden();
-  await expect(drawer.getByLabel("Task project", { exact: true })).toHaveText(`Projects/Release ${suffix}`);
+  await expect(drawer.getByLabel("Task project", { exact: true })).toHaveText(`Release ${suffix}`);
   expect((await (await page.request.get(`/api/notes/${created.id}`)).json()).note.content).toBe(before.content);
 
-  await chooseTaskOption(page, "Task project", `Projects/Research ${suffix}`);
+  await chooseTaskOption(page, "Task project", `Research ${suffix}`);
   await choose.getByLabel("Task new status", { exact: true }).click();
   await page.getByRole("option", { name: "Answered", exact: true }).click();
   await choose.getByRole("button", { name: "Move task" }).click();
@@ -279,7 +272,8 @@ test("project workflows prefill new tasks and require a status choice to move be
 
   const plain = await createNote({ title: `Plain note ${suffix}`, content: "Body" });
   await page.goto(`/app/note/${plain.id}`);
-  await page.getByRole("button", { name: "Make task" }).click();
+  await page.getByRole("button", { name: "Note actions" }).click();
+  await page.getByRole("menuitem", { name: "Turn into task" }).click();
   await expect(page.getByRole("region", { name: "Task properties" }).getByLabel("Task status", { exact: true })).toHaveText("Not started");
   await expect.poll(async () => (await (await page.request.get(`/api/notes/${plain.id}`)).json()).note.properties)
     .toMatchObject({ type: "task", status: "Not started" });
@@ -374,4 +368,53 @@ test("the Tasks board and table share project results, prompt for grouped moves 
   await page.getByRole("option", { name: "Live", exact: true }).click();
   await page.getByRole("region", { name: "Live column" }).scrollIntoViewIfNeeded();
   await expect(page.getByRole("region", { name: "Live column" })).toContainText(`Bulk ${suffix} 02`);
+});
+
+test("a folder's task page is its one task database and new tasks default to Tasks", async ({ page }) => {
+  await authenticate(page);
+  const suffix = Date.now();
+  const folder = `Acme ${suffix}`;
+  const post = async (data: object) => {
+    const response = await page.request.post("/api/notes", { data });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).note as { id: string; content: string };
+  };
+  const brief = await post({ title: `Brief ${suffix}`, folder, content: "# Brief", properties: { owner: "Kai" } });
+
+  const openTaskPage = async () => {
+    await page.goto("/app/tasks");
+    const files = page.getByRole("navigation", { name: "Files and folders" });
+    await files.getByText(folder, { exact: true }).hover();
+    await files.getByRole("button", { name: `Actions for ${folder}` }).click();
+    await page.getByRole("menuitem", { name: "Task page" }).click();
+    await expect(page).toHaveURL(/\/app\/note\/[^/]+$/);
+    await expect(page.getByRole("region", { name: "Project tasks" })).toBeVisible();
+    return page.url().split("/").pop()!;
+  };
+  const taskPageId = await openTaskPage();
+  expect((await (await page.request.get(`/api/notes/${taskPageId}`)).json()).note).toMatchObject({ title: `${folder} - Tasks`, folder });
+
+  const region = page.getByRole("region", { name: "Project tasks" });
+  await region.getByRole("button", { name: "New task" }).click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByLabel("Task project", { exact: true })).toHaveText(`${folder} - Tasks`);
+  await expect(drawer.getByLabel("Task folder", { exact: true })).toHaveText("Tasks");
+  await drawer.getByLabel("Task title").fill(`Page task ${suffix}`);
+  await drawer.getByRole("button", { name: "Create task" }).click();
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  await page.keyboard.press("Escape");
+  await expect(region).toContainText(`Page task ${suffix}`);
+  const tasks = (await (await page.request.get(`/api/tasks?project=${taskPageId}`)).json()).tasks;
+  expect(tasks).toEqual([expect.objectContaining({ title: `Page task ${suffix}`, folder: "Tasks" })]);
+  expect(await openTaskPage()).toBe(taskPageId);
+
+  await page.goto(`/app/tasks?project=${taskPageId}`);
+  await expect(page.getByRole("navigation", { name: "Task views" }).getByRole("link", { name: `${folder} - Tasks`, exact: true }))
+    .toHaveAttribute("aria-current", "page");
+
+  await page.goto(`/app/note/${brief.id}`);
+  await expect(page.getByRole("button", { name: "Note actions" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add task" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Project tasks" })).toHaveCount(0);
+  expect((await (await page.request.get(`/api/notes/${brief.id}`)).json()).note.content).toBe(brief.content);
 });

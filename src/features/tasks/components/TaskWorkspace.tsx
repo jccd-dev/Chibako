@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import type { PropertyDef } from "@/lib/property-types";
 import type { ProjectChoice } from "@/features/tasks/projects";
 import type { TaskQuery, TaskResult } from "@/features/tasks/tasks";
-import { STATUS_GROUP_LABELS, taskStatuses, type StatusGroup, type TaskStatus } from "@/features/tasks/workflow";
+import { projectLabels, STATUS_GROUP_LABELS, statusFilterOptions, taskStatuses, type StatusGroup, type TaskStatus } from "@/features/tasks/workflow";
 import { TaskDrawer } from "@/features/calendar/components/TaskDrawer";
 import { ChoiceFilter } from "@/features/calendar/components/ChoiceFilter";
 import { NEW_TASK_EVENT } from "@/components/layout/MobileNav";
@@ -77,7 +77,7 @@ export function tasksPageUrl(base: { view: string; project?: string }, filters: 
  * Tasks for one scope (a project, Inbox, all tasks or all notes) as a sortable table or a board.
  * The Tasks page passes `nav` and `folders` and keeps the URL in sync; a project note embeds it with neither.
  */
-export function TaskWorkspace({ base, projects, defs, folders, initial, nav, title, startCreating = false }: {
+export function TaskWorkspace({ base, projects, defs, folders, initial, nav, title }: {
   base: { view: TaskQuery["view"]; project?: string };
   projects: ProjectChoice[];
   defs: PropertyDef[];
@@ -85,21 +85,19 @@ export function TaskWorkspace({ base, projects, defs, folders, initial, nav, tit
   initial: WorkspaceFilters;
   nav?: ReactNode;
   title?: ReactNode;
-  /** Open the new-task form on mount. */
-  startCreating?: boolean;
 }) {
   const router = useRouter();
   const [filters, setFilters] = useState(initial);
   const [refreshKey, setRefreshKey] = useState(0);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const [drawer, setDrawer] = useState({ key: 0, open: startCreating, noteId: null as string | null, status: undefined as string | undefined });
+  const [drawer, setDrawer] = useState({ key: 0, open: false, noteId: null as string | null, status: undefined as string | undefined });
   const [choice, setChoice] = useState<{ task: TaskResult; label: string; options: string[]; value: string } | null>(null);
   const project = projects.find((p) => p.id === base.project);
   const inbox = useMemo(() => taskStatuses(null, defs), [defs]);
   const statusesOf = useCallback((task: TaskResult) => taskStatuses(projects.find((p) => p.id === task.project_id), defs), [projects, defs]);
-  const labels = useMemo(() => new Map(projects.map((p) => [p.id, p.folder ? `${p.folder}/${p.title}` : p.title])), [projects]);
+  const labels = useMemo(() => projectLabels(projects), [projects]);
   const projectLabel = useCallback((id: string | null) => id ? labels.get(id) ?? "Unavailable project" : "Inbox", [labels]);
-  const statusOptions = base.project ? taskStatuses(project, defs).map((s) => s.name) : defs.find((d) => d.name === "status" && d.type === "select")?.options ?? [];
+  const statusOptions = statusFilterOptions(project, defs, base.view !== "inbox");
   const priorityOptions = defs.find((d) => d.name === "priority" && d.type === "select")?.options ?? [];
 
   const columns: BoardColumn[] = base.project

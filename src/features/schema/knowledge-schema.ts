@@ -30,12 +30,18 @@ Every note belongs to one layer, recorded in the "layer" property:
 - One idea per note, and every note should link to at least one other note.
 
 ## Properties
-- Check the property dictionary first (get_property_defs / GET /api/properties)
-  and reuse its names and values — consistency beats inventing new keys.
+- Read effective property definitions before editing a note with get_property_defs
+  {note_id}, or use {folder} before creating a collection member. Without context,
+  get_property_defs returns global defaults. Reuse the returned names and choices.
+- Collections share property definitions among direct ordinary notes in a folder.
+  Saved views organize those same notes. Changing a view never copies notes.
+- Project tasks share their project workflow regardless of physical folder.
+  Folder and note-local definitions cannot override project task fields.
 - layer (raw/wiki/output): which layer the note belongs to, as described above.
 - type (entity/concept/comparison/query/summary/guide/task): what the note is; "task" marks a task shown on the Tasks page and calendar.
-- status (Not started/In progress/Done) and priority (Low/Medium/High) for
-  tasks, category, tags (a list).
+- New project task statuses start with Not started/In progress/Done and can be
+  customized. Check the task's effective definitions instead of assuming labels.
+  Priority, category and tags follow their applicable definitions.
 - Tags are lowercase, hyphenated, and reused. Tags mark cross-cutting themes,
   not topics; prefer an existing tag over inventing a near-duplicate.
 - Set properties with update_note/set_properties ({"properties": {...}}); pass

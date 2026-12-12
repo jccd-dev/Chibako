@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import type { NoteProperties } from "@/lib/markdown";
 import type { PropertyDef } from "@/lib/property-types";
 import type { ProjectChoice } from "@/features/tasks/projects";
-import { statusGroup, taskStatuses } from "@/features/tasks/workflow";
+import { projectLabels as namesOf, statusGroup, statusFilterOptions, taskStatuses } from "@/features/tasks/workflow";
 import { useCalendarNotes } from "@/features/calendar/use-calendar-notes";
 import { coversDate, dateToNoteDate, isNoteDate, noteDateToDate, sortDatedNotes, type DatedNote, type NoteDateRange } from "@/features/calendar/note-dates";
 import { DatedNotesCalendar } from "@/features/calendar/components/DatedNotesCalendar";
@@ -80,10 +80,10 @@ export function CalendarView({
   }
   const options = (name: string) => defs.find((def) => def.name === name && def.type === "select")?.options ?? [];
   const chosenProject = projects.find((p) => p.id === project);
-  const statusOptions = chosenProject ? taskStatuses(chosenProject, defs).map((s) => s.name) : options("status");
+  const statusOptions = statusFilterOptions(chosenProject, defs, project !== "inbox");
   const priorityOptions = options("priority");
   const projectLabels = new Map<string, string>([
-    ["", "Any project"], ["inbox", "Inbox"], ...projects.map((p): [string, string] => [p.id, p.folder ? `${p.folder}/${p.title}` : p.title]),
+    ["", "Any project"], ["inbox", "Inbox"], ...namesOf(projects),
   ]);
   const isDone = (note: DatedNote) => statusGroup(taskStatuses(projects.find((p) => p.id === note.properties.task_project_id), defs), note.properties.status) === "done";
   const [drawer, setDrawer] = useState({ open: false, noteId: null as string | null, key: 0 });

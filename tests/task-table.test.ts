@@ -59,3 +59,14 @@ test("parseChoices splits commas, trims, dedupes and adopts option spelling", ()
   assert.deepEqual(parseChoices(["Done"], options), []);
   assert.deepEqual(parseChoices(undefined, options), []);
 });
+
+test("project labels add the folder only when a title is shared or reads as Inbox", async () => {
+  const { projectLabels } = await import("../src/features/tasks/workflow");
+  const labels = projectLabels([
+    { id: "a", title: "Launch", folder: "Clients/Acme" },
+    { id: "b", title: "Launch", folder: "Clients/Beta" },
+    { id: "c", title: "Solo", folder: "Clients" },
+    { id: "d", title: "Inbox", folder: "Work" },
+  ]);
+  assert.deepEqual([...labels.values()], ["Clients/Acme/Launch", "Clients/Beta/Launch", "Solo", "Work/Inbox"]);
+});

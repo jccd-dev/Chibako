@@ -4,7 +4,7 @@ import { folderTree } from "@/features/organization/folders";
 import { getPropertyDefs } from "@/lib/properties";
 import { parseChoices } from "@/features/calendar/task-table";
 import { listProjects } from "@/features/tasks/projects";
-import { taskStatuses } from "@/features/tasks/workflow";
+import { statusFilterOptions } from "@/features/tasks/workflow";
 
 export default async function CalendarPage({ searchParams }: {
   searchParams: Promise<{
@@ -19,7 +19,7 @@ export default async function CalendarPage({ searchParams }: {
   const chosen = projects.find((p) => p.id === project);
   const requestedProject = chosen ? chosen.id : project === "inbox" ? "inbox" : "";
   const options = (name: string) => defs.find((def) => def.name === name && def.type === "select")?.options ?? [];
-  const statusOptions = chosen ? taskStatuses(chosen, defs).map((s) => s.name) : options("status");
+  const statusOptions = statusFilterOptions(chosen, defs, requestedProject !== "inbox");
   return (
     <CalendarView
       vaultFolders={folderTree()}

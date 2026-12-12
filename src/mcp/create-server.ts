@@ -11,6 +11,7 @@ import { MemoryError, factSaveSchema, memoryReadSchema, memoryWriteSchema, proje
 import type { ApiKeyPrincipal } from "../server/auth/api-key-authorization";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { resolveProperties } from "../features/collections/collections";
 import { getPropertyDefs } from "../lib/properties";
 import {
   listNotes,
@@ -320,20 +321,30 @@ if (authorized(["notes:write"])) server.registerTool("create_note", {
   annotations: MUTATING,
 }, (args: { title?: string; folder?: string; content: string; kind?: NoteKind; properties?: Record<string, string | number | boolean | string[] | null> }) => {
   if (!authorized(["notes:write"])) return deny();
-  const note = createNote({ title: args.title, folder: args.folder, content: args.content, kind: args.kind, properties: args.properties });
-  return ok({ id: note.id, title: note.title, folder: note.folder, properties: note.properties, created: true });
+  try {
+    const note = createNote({ title: args.title, folder: args.folder, content: args.content, kind: args.kind, properties: args.properties });
+    return ok({ id: note.id, title: note.title, folder: note.folder, properties: note.properties, created: true });
+  } catch (error) {
+    if (error instanceof NoteInputError) return fail(error.message);
+    throw error;
+  }
 });
 
 if (authorized(["notes:write"])) server.registerTool("update_note", {
   title: "Update note",
-  description: "Update a note by id. Pass only the fields to change (title, folder, content, kind, properties). Renaming a title automatically re-points all [[backlinks]]. properties merges into the existing frontmatter (null removes a key). Returns the updated note.",
+  description: "Update a note by id. Pass only the fields to change (title, folder, content, kind, properties). Renaming a title automatically re-points all [[backlinks]]. properties merges into the existing frontmatter (null removes a key). Call get_property_defs with note_id first. Returns the updated note.",
   inputSchema: z.object({ id: str, title: str.optional(), folder: str.optional(), content: str.optional(), kind: z.enum(NOTE_KINDS).optional(), properties: propPatch.optional() }).strict(),
   annotations: MUTATING,
 }, (args: { id: string; title?: string; folder?: string; content?: string; kind?: NoteKind; properties?: Record<string, string | number | boolean | string[] | null> }) => {
   if (!authorized(["notes:write"])) return deny();
-  const updated = updateNote(args.id, { title: args.title, folder: args.folder, content: args.content, kind: args.kind, properties: args.properties });
-  if (!updated) return fail("note not found");
-  return ok({ id: updated.id, title: updated.title, folder: updated.folder, properties: updated.properties, updated_at: updated.updated_at, saved: true });
+  try {
+    const updated = updateNote(args.id, { title: args.title, folder: args.folder, content: args.content, kind: args.kind, properties: args.properties });
+    if (!updated) return fail("note not found");
+    return ok({ id: updated.id, title: updated.title, folder: updated.folder, properties: updated.properties, updated_at: updated.updated_at, saved: true });
+  } catch (error) {
+    if (error instanceof NoteInputError) return fail(error.message);
+    throw error;
+  }
 });
 
 if (authorized(["notes:write"])) server.registerTool("set_properties", {
@@ -345,19 +356,32 @@ if (authorized(["notes:write"])) server.registerTool("set_properties", {
   if (!authorized(["notes:write"])) return deny();
   const note = noteFor(args);
   if (!note) return fail("note not found");
-  const updated = updateNote(note.id, { properties: args.properties });
-  if (!updated) return fail("note not found");
-  return ok({ id: updated.id, title: updated.title, properties: updated.properties, saved: true });
+  try {
+    const updated = updateNote(note.id, { properties: args.properties });
+    if (!updated) return fail("note not found");
+    return ok({ id: updated.id, title: updated.title, properties: updated.properties, saved: true });
+  } catch (error) {
+    if (error instanceof NoteInputError) return fail(error.message);
+    throw error;
+  }
 });
 
 if (authorized(["schema:read", "notes:read"])) server.registerTool("get_property_defs", {
   title: "Get property definitions",
-  description: "The vault's typed property dictionary (name, type, allowed options). Read this once to learn which properties (e.g. status, tags, category) notes carry and which values are canonical.",
-  inputSchema: z.object({}).strict(),
+  description: "Property definitions and allowed choices. Without context returns global defaults. Pass note_id for effective note, collection and project definitions, or folder for collection definitions. Context requires notes:read.",
+  inputSchema: z.object({ note_id: z.string().min(1).max(100).optional(), folder: z.string().min(1).max(512).optional() }).strict()
+    .refine((context) => !(context.note_id && context.folder), "Choose a note or folder context."),
   annotations: READ_ONLY,
-}, () => {
+}, (args: { note_id?: string; folder?: string }) => {
   if (!authorized(["schema:read", "notes:read"])) return deny();
-  return ok({ properties: getPropertyDefs() });
+  if (!args.note_id && !args.folder) return ok({ properties: getPropertyDefs() });
+  if (!authorized(["notes:read"])) return deny();
+  try {
+    return ok({ properties: resolveProperties(args).properties });
+  } catch (error) {
+    if (error instanceof NoteInputError) return fail(error.message);
+    throw error;
+  }
 });
 
 if (authorized(["notes:write"])) server.registerTool("delete_note", {

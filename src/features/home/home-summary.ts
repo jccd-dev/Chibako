@@ -1,11 +1,12 @@
 import type { NoteSummary } from "@/lib/notes";
 import { coversDate, datedNotes, dateToNoteDate, noteDateToDate, sortDatedNotes, type DatedNote } from "@/features/calendar/note-dates";
 import { inFolder, isTask } from "@/features/calendar/task-folder";
-import { groupByStatus } from "@/features/calendar/task-table";
+import { STATUS_GROUP_LABELS, statusGroup, type TaskStatus } from "@/features/tasks/workflow";
 
 /** Vault settings Home needs beside the Notes themselves. */
 export interface HomeContext {
   statusOptions: string[];
+  projects?: Array<{ id: string; statuses: TaskStatus[] }>;
   /** Bookmarked Notes in display order. */
   bookmarks: { note_id: string; label: string }[];
   /** Agent memory folder; null when automatic memory is off. */
@@ -38,8 +39,10 @@ export interface HomeSummary {
   recent: NoteSummary[];
 }
 
-export function isDone(note: NoteSummary): boolean {
-  return String(note.properties.status ?? "").toLowerCase() === "done";
+export function isDone(note: NoteSummary, projects: HomeContext["projects"] = []): boolean {
+  const project = projects.find((p) => p.id === note.properties.task_project_id);
+  return project?.statuses.length ? statusGroup(project.statuses, note.properties.status) === "done"
+    : String(note.properties.status ?? "").toLowerCase() === "done";
 }
 
 function addDays(day: string, days: number): string {
@@ -50,9 +53,22 @@ function addDays(day: string, days: number): string {
 
 /** Home dashboard figures for the viewer's local `today` (YYYY-MM-DD). */
 export function summarizeHome(notes: NoteSummary[], today: string, context: HomeContext): HomeSummary {
+  const projects = new Map((context.projects ?? []).map((p) => [p.id, p.statuses]));
+  const done = (note: NoteSummary) => {
+    const statuses = projects.get(String(note.properties.task_project_id));
+    return statuses?.length ? statusGroup(statuses, note.properties.status) === "done" : isDone(note);
+  };
   const dated = datedNotes(notes);
-  const pending = dated.filter((note) => !(isTask(note) && isDone(note)));
+  const pending = dated.filter((note) => !(isTask(note) && done(note)));
   const tasks = notes.filter(isTask);
+  const counts = new Map<string, number>([...Object.values(STATUS_GROUP_LABELS), ...context.statusOptions].map((label) => [label, 0]));
+  for (const note of tasks) {
+    const workflow = projects.get(String(note.properties.task_project_id));
+    const group = workflow?.length ? statusGroup(workflow, note.properties.status)
+      : Object.entries(STATUS_GROUP_LABELS).find(([, label]) => label.toLowerCase() === String(note.properties.status ?? "").toLowerCase())?.[0];
+    const label = group ? STATUS_GROUP_LABELS[group as keyof typeof STATUS_GROUP_LABELS] : String(note.properties.status ?? "");
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
   const byDate = (a: DatedNote, b: DatedNote) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title);
   const latest = (list: NoteSummary[]) => [...list].sort((a, b) => b.updated_at - a.updated_at).slice(0, 5);
 
@@ -72,12 +88,12 @@ export function summarizeHome(notes: NoteSummary[], today: string, context: Home
   return {
     notes: notes.length,
     tasks: tasks.length,
-    openTasks: tasks.filter((note) => !isDone(note)).length,
+    openTasks: tasks.filter((note) => !done(note)).length,
     dueToday: pending.filter((note) => isTask(note) && coversDate(note, today)).length,
     overdue: pending.filter((note) => isTask(note) && note.endDate < today).sort(byDate),
     today: sortDatedNotes(dated.filter((note) => coversDate(note, today))),
     upcoming: pending.filter((note) => note.date > today && note.date <= addDays(today, 6)).sort(byDate),
-    statuses: groupByStatus(tasks, context.statusOptions).map((group) => ({ status: group.status, count: group.notes.length })),
+    statuses: [...counts].filter(([, count]) => count > 0).map(([status, count]) => ({ status, count })),
     quick: [...quick.values()],
     agent: memoryFolder === null ? null : latest(notes.filter((note) => inMemory(note) && !bookkeeping.has(note.id)))
       .map((note) => ({ note, project: note.folder === memoryFolder ? "" : note.folder.slice(memoryFolder.length + 1) })),

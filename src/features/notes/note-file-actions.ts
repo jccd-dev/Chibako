@@ -13,16 +13,6 @@ export async function fetchCurrentNote(id: string) {
   return noteInput.parse(await response.json()).note;
 }
 
-/** "Title copy", then "Title copy 2", 3, … — the first name free in that folder. */
-export function copyTitle(title: string, folder: string, notes: ReadonlyArray<{ title: string; folder: string }>): string {
-  const taken = new Set(notes.filter(n => n.folder === folder).map(n => n.title.toLowerCase()));
-  const base = `${title} copy`;
-  if (!taken.has(base.toLowerCase())) return base;
-  let n = 2;
-  while (taken.has(`${base} ${n}`.toLowerCase())) n++;
-  return `${base} ${n}`;
-}
-
 export function exportFileName(title: string): string {
   const name = title.replace(/[/\\:*?"<>|]/g, "").trim();
   return `${name || "Untitled"}.md`;

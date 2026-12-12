@@ -8,6 +8,7 @@ import { getVaultStats } from "@/features/graph/vault-stats";
 import { memoryArea } from "@/features/memory/memory";
 import { bookkeepingNoteIds } from "@/features/memory/session-memory";
 import { HomeDashboard, type HomeFinance } from "@/features/home/components/HomeDashboard";
+import { listProjects } from "@/features/tasks/projects";
 import type { HomeContext } from "@/features/home/home-summary";
 
 /** Finance figures for Home; null when Finance is unused or unreadable, so Home still renders. */
@@ -43,6 +44,7 @@ export default async function AppIndex() {
   const { folders, links } = getVaultStats();
   const memoryFolder = memoryArea();
   const context: HomeContext = {
+    projects: listProjects().map(({ id, statuses }) => ({ id, statuses })),
     statusOptions: getPropertyDefs().find((def) => def.name === "status" && def.type === "select")?.options ?? [],
     bookmarks: listBookmarks().map(({ note_id, label }) => ({ note_id, label })),
     memoryFolder,

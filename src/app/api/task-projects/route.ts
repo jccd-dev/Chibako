@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { withAuth } from "@/lib/api";
-import { configureProject, enableProject, getProject, listProjects } from "@/features/tasks/projects";
+import { configureProject, enableProject, getProject, listProjects, projectStatusCounts } from "@/features/tasks/projects";
+import { openTaskPage } from "@/features/tasks/tasks";
 import { projectConfigSchema } from "@/features/tasks/project-config";
 
-const query = z.object({ project: z.string().uuid().optional() }).strict();
+const query = z.object({ project: z.string().uuid().optional(), preview: z.literal("1").optional() }).strict();
 
 export const GET = withAuth("notes:read", async (req) => {
   const parsed = query.safeParse(Object.fromEntries(req.nextUrl.searchParams));
@@ -11,12 +12,14 @@ export const GET = withAuth("notes:read", async (req) => {
   const { project } = parsed.data;
   if (!project) return Response.json({ projects: listProjects() });
   const choice = getProject(project);
-  return Response.json(choice ? { enabled: true, project: choice } : { enabled: false });
+  return Response.json(choice ? { enabled: true, project: choice, ...(parsed.data.preview && { statusCounts: projectStatusCounts(project) }) } : { enabled: false });
 });
 
 export const POST = withAuth("notes:write", async (req) => {
-  const parsed = z.object({ id: z.string().uuid() }).strict().safeParse(await req.json().catch(() => null));
+  const parsed = z.union([z.object({ id: z.string().uuid() }).strict(), z.object({ folder: z.string().max(512) }).strict()])
+    .safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Invalid project note" }, { status: 400 });
+  if ("folder" in parsed.data) return Response.json({ enabled: true, note: { id: openTaskPage(parsed.data.folder) } });
   enableProject(parsed.data.id);
   return Response.json({ enabled: true });
 });

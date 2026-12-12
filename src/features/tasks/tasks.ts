@@ -1,11 +1,12 @@
 import { getDb } from "../../lib/db";
 import type { NoteProperties } from "../../lib/markdown";
-import { getNote, NOTE_SUMMARY_COLUMNS, toSummary, updateNote } from "../../lib/notes";
+import { createNote, getNote, getNoteByPath, NOTE_SUMMARY_COLUMNS, toSummary, updateNote } from "../../lib/notes";
 import { NoteInputError } from "../../lib/note-errors";
 import { getPropertyDefs } from "../../lib/properties";
 import { datedNotes, type DatedNote } from "../calendar/note-dates";
 import { isTask } from "../calendar/task-folder";
-import { listProjects } from "./projects";
+import { normalizeFolder } from "../organization/folders";
+import { enableProject, listProjects, projectInFolder } from "./projects";
 import { STATUS_GROUP_LABELS, statusGroup, taskStatuses, type StatusGroup, type TaskStatus } from "./workflow";
 
 export const TASK_VIEWS = ["all", "inbox", "notes"] as const;
@@ -179,5 +180,18 @@ export function updateTaskStatus(id: string, status: string, revision: number): 
     if (!note || !isTask(note)) throw new NoteInputError("Task not found.", 404);
     const updated = updateNote(id, { properties: { status }, expected_revision: revision })!;
     return { id, status, content_revision: updated.content_revision };
+  }).immediate();
+}
+
+export function openTaskPage(folder: string): string {
+  return getDb().transaction(() => {
+    const path = normalizeFolder(folder);
+    if (!path) throw new NoteInputError("Choose a folder for the task page.");
+    const existing = projectInFolder(path);
+    if (existing) return existing.id;
+    const title = `${path.split("/").pop()} - Tasks`;
+    const id = getNoteByPath(path, title)?.id ?? createNote({ title, folder }).id;
+    enableProject(id);
+    return id;
   }).immediate();
 }

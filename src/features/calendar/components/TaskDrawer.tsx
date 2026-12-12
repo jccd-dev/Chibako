@@ -11,12 +11,10 @@ import { defaultStatus, TaskFields, type PropsPatch, type TaskDefinitions } from
 import type { Note, NoteSummary } from "@/lib/notes";
 import { useNoteEditorSession } from "@/features/notes/editor/useNoteEditorSession";
 import { RichTextEditor } from "@/features/notes/components/editor/RichTextEditor";
-import { taskFolder } from "@/features/calendar/task-folder";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { ActivityOrb, LoadingSkeleton } from "@/components/LoadingStatus";
 import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { FolderPicker } from "@/components/FolderPicker";
 import {
@@ -39,6 +37,8 @@ interface CreateGuard {
   dirty: () => boolean;
   save: () => Promise<boolean>;
 }
+
+const DEFAULT_TASK_FOLDER = "Tasks";
 
 const SAVE_LABEL = { saved: "Saved", saving: "Saving…", unsaved: "Unsaved changes", error: "Save failed" } as const;
 
@@ -173,11 +173,9 @@ function TaskCreateForm({ date, projectId, status: requestedStatus, lookups, gua
   });
   const [props, setProps] = useState(initialProps);
   const [title, setTitle] = useState("");
-  const [folder, setFolder] = useState("");
+  const [folder, setFolder] = useState(DEFAULT_TASK_FOLDER);
   const [body, setBody] = useState("");
-  const [nested, setNested] = useState(true);
   const [saving, setSaving] = useState(false);
-  const target = nested ? taskFolder(folder) : folder;
 
   async function create(): Promise<boolean> {
     if (!title.trim()) {
@@ -189,7 +187,7 @@ function TaskCreateForm({ date, projectId, status: requestedStatus, lookups, gua
       const { note } = await readJson<{ note: Note }>(await fetch("/api/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim(), folder: target, content: body, properties: props }),
+        body: JSON.stringify({ title: title.trim(), folder, content: body, properties: props }),
       }));
       notifyNotesChanged();
       onCreated(note);
@@ -203,7 +201,7 @@ function TaskCreateForm({ date, projectId, status: requestedStatus, lookups, gua
 
   useEffect(() => {
     guardRef.current = {
-      dirty: () => Boolean(title.trim() || body.trim() || folder || JSON.stringify(props) !== JSON.stringify(initialProps)),
+      dirty: () => Boolean(title.trim() || body.trim() || folder !== DEFAULT_TASK_FOLDER || JSON.stringify(props) !== JSON.stringify(initialProps)),
       save: create,
     };
     return () => { guardRef.current = null; };
@@ -225,11 +223,6 @@ function TaskCreateForm({ date, projectId, status: requestedStatus, lookups, gua
             onNavigate={() => {}}
           />
         </div>
-        <Field orientation="horizontal">
-          <Checkbox id="task-nested" checked={nested} onCheckedChange={(checked) => setNested(checked)} />
-          <FieldLabel htmlFor="task-nested" className="font-normal">Put it in a Tasks subfolder</FieldLabel>
-        </Field>
-        <p className="text-xs text-muted-foreground" data-testid="task-target-folder">Saves to {target || "Vault root"}</p>
       </div>
       <div className="flex shrink-0 justify-end gap-2 border-t border-border p-4">
         <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>

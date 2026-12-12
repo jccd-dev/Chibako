@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import type { NoteProperties, PropValue } from "@/lib/markdown";
 import { selectChoices, type PropertyDef } from "@/lib/property-types";
 import type { ProjectChoice } from "@/features/tasks/projects";
-import { taskStatuses } from "@/features/tasks/workflow";
+import { projectLabels, taskConversionStatus, taskStatuses } from "@/features/tasks/workflow";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
@@ -47,14 +47,14 @@ export function TaskFields({ props, definitions, onChange, children }: {
   onChange: (patch: PropsPatch) => void;
   children?: ReactNode;
 }) {
-  const [move, setMove] = useState<{ project: string; status: string } | null>(null);
+  const [move, setMove] = useState<{ project: string; status: string; converting?: boolean } | null>(null);
   const { projects, defs } = definitions;
   const project = text(props.task_project_id);
   const status = text(props.status);
   const task = isTaskProps(props);
   const current = projects.find((p) => p.id === project);
   const statusesFor = (id: string) => taskStatuses(projects.find((p) => p.id === id), defs);
-  const labels = new Map(projects.map((p) => [p.id, p.folder ? `${p.folder}/${p.title}` : p.title]));
+  const labels = projectLabels(projects);
   const optionsFor = (name: string) => defs.find((def) => def.name === name && def.type === "select")?.options ?? [];
   const set = (key: string) => (value: string) => onChange({ [key]: value || null });
 
@@ -66,6 +66,11 @@ export function TaskFields({ props, definitions, onChange, children }: {
 
   function changeType(next: string) {
     if (project && next.toLowerCase() !== "task") return void toast.error("Move this task to Inbox before changing its type.");
+    if (next.toLowerCase() === "task" && !task) {
+      const conversion = taskConversionStatus(props.status, current, defs);
+      if (conversion.needsChoice) return setMove({ project, status: conversion.initial, converting: true });
+      return onChange({ type: next, status: conversion.initial || null });
+    }
     onChange({ type: next || null });
   }
 
@@ -94,14 +99,14 @@ export function TaskFields({ props, definitions, onChange, children }: {
             <AlertDialogHeader>
               <AlertDialogTitle>Choose a status</AlertDialogTitle>
               <AlertDialogDescription>
-                {labels.get(move.project) ?? "Inbox"} has no &ldquo;{status}&rdquo; status. Pick one before moving this task.
+                {labels.get(move.project) ?? "Inbox"} has no &ldquo;{status}&rdquo; status. Pick one before {move.converting ? "converting this note" : "moving this task"}.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <ChoiceField label="New status" value={move.status} options={statusesFor(move.project).map((s) => s.name)} required
               onChange={(next) => setMove({ ...move, status: next })} />
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <Button onClick={() => { onChange({ task_project_id: move.project || null, status: move.status }); setMove(null); }}>Move task</Button>
+              <Button onClick={() => { onChange({ task_project_id: move.project || null, status: move.status, ...(move.converting && { type: "task" }) }); setMove(null); }}>{move.converting ? "Turn into task" : "Move task"}</Button>
             </AlertDialogFooter>
           </AlertDialogContent>
         )}

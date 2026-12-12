@@ -14,10 +14,6 @@ import {
 // Stored in `settings.property_schema` as JSON; agents read it via the
 // schema/REST/MCP surfaces so they can set and filter by properties.
 //
-// The dictionary is NOT fixed: creating a property in the note editor with a
-// chosen type auto-registers it here (vault-wide), so nothing needs to be
-// pre-configured in Settings first.
-
 export { DEFAULT_PROPERTY_DEFS, PROPERTY_TYPES };
 export type { PropertyDef, PropertyType };
 
@@ -86,16 +82,14 @@ export function setPropertyDefs(defs: unknown): PropertyDef[] {
   return clean;
 }
 
-/** Upsert a single property definition (name + type [+ options]). Used by the editor's auto-register. */
 export function registerPropertyDef(input: { name: string; type: string; options?: string[] }): PropertyDef {
   const [def] = validateDefs([input]);
-  const current = getPropertyDefs();
-  const index = current.findIndex((d) => d.name === def.name);
-  const next = [...current];
-  if (index === -1) next.push(def);
-  else next[index] = def;
-  setPropertyDefs(next);
-  return def;
+  return getDb().transaction(() => {
+    const current = getPropertyDefs();
+    if (current.some((d) => d.name === def.name)) throw new PropertySchemaError("This property already exists in the vault.", 409);
+    setPropertyDefs([...current, def]);
+    return def;
+  }).immediate();
 }
 
 function normalizeDef(def: unknown): PropertyDef | null {

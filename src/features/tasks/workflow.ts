@@ -4,6 +4,12 @@ export type StatusGroup = "todo" | "doing" | "done";
 
 export const STATUS_GROUP_LABELS: Record<StatusGroup, string> = { todo: "Not started", doing: "In progress", done: "Done" };
 
+export const DEFAULT_TASK_STATUSES: TaskStatus[] = [
+  { name: "Not started", group: "todo" },
+  { name: "In progress", group: "doing" },
+  { name: "Done", group: "done" },
+];
+
 export interface TaskStatus {
   name: string;
   group: StatusGroup | null;
@@ -12,6 +18,12 @@ export interface TaskStatus {
 export interface ProjectConfig {
   statuses: TaskStatus[];
   fields: PropertyDef[];
+}
+
+export function projectLabels(projects: Array<{ id: string; title: string; folder: string }>): Map<string, string> {
+  const counts = new Map<string, number>([["inbox", 1]]);
+  for (const p of projects) counts.set(p.title.toLowerCase(), (counts.get(p.title.toLowerCase()) ?? 0) + 1);
+  return new Map(projects.map((p) => [p.id, counts.get(p.title.toLowerCase())! > 1 && p.folder ? `${p.folder}/${p.title}` : p.title]));
 }
 
 export const TASK_KEYS = ["type", "status", "priority", "date", "end_date", "task_project_id"];
@@ -27,4 +39,21 @@ export function taskStatuses(config: ProjectConfig | null | undefined, defs: Pro
 
 export function statusGroup(statuses: TaskStatus[], status: unknown): StatusGroup | null {
   return statuses.find((s) => s.name === status)?.group ?? null;
+}
+
+
+export function taskConversionStatus(status: unknown, project: ProjectConfig | null | undefined, defs: PropertyDef[]) {
+  const options = taskStatuses(project, defs).map((s) => s.name);
+  const valid = typeof status === "string" && options.includes(status);
+  return { options, initial: valid ? status : options[0] ?? "", needsChoice: status !== undefined && !valid && options.length > 0 };
+}
+
+export function statusFilterOptions(project: ProjectConfig | undefined, defs: PropertyDef[], includeGroups: boolean) {
+  const names = taskStatuses(project, defs).map(status=>status.name);
+  if (!project && includeGroups) {
+    for (const group of Object.values(STATUS_GROUP_LABELS)) {
+      if (!names.some(name=>name.toLowerCase()===group.toLowerCase())) names.push(group);
+    }
+  }
+  return names;
 }

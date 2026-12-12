@@ -15,7 +15,7 @@ import { LoadingSkeleton, LoadingStatus } from "@/components/LoadingStatus";
 import { folderQualifier } from "@/features/notes/search-query";
 import { openCommandPalette } from "./CommandPalette";
 import { noteTreeCache } from "@/features/notes/note-tree-cache";
-import { copyTitle, downloadMarkdown, fetchCurrentNote } from "@/features/notes/note-file-actions";
+import { downloadMarkdown, fetchCurrentNote } from "@/features/notes/note-file-actions";
 import { notifyOrganizationChanged as notifyChanged, requestOrganizationChange as request } from "@/features/organization/organization-client";
 import type { NoteBatchInput } from "@/features/organization/note-batch";
 import type { Bookmark } from "@/lib/bookmarks";
@@ -203,12 +203,19 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
   async function duplicate(item: Item) {
     setBusy(true);
     try {
-      const note = await fetchCurrentNote(item.id);
-      // Only one index note exists; its copy is an ordinary note.
-      const data = await request("/api/notes", "POST", { title: copyTitle(note.title, note.folder, notes), folder: note.folder, content: note.content, kind: note.kind === "index" ? "note" : note.kind });
+      const data = await request(`/api/notes/${item.id}/duplicate`, "POST", { sidebar: true });
       if (!data.note) throw new Error("Could not create Note.");
       router.push(`/app/note/${data.note.id}`);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not duplicate Note."); }
+    finally { setBusy(false); }
+  }
+  async function openTaskPage(folder: string) {
+    setBusy(true);
+    try {
+      const data = await request("/api/task-projects", "POST", { folder });
+      if (!data.note) throw new Error("Could not open the task page.");
+      router.push(`/app/note/${data.note.id}`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not open the task page."); }
     finally { setBusy(false); }
   }
   async function exportNote(item: Item) {
@@ -296,7 +303,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
   function actions(item: Item) {
     const mark = item.type === "note" ? bookmarkByNote.get(item.id) : undefined;
     return <ContextMenuGroup>
-      {item.type === "folder" && <><ContextMenuItem disabled={busy} onClick={() => create("note", item.id)}>New file</ContextMenuItem><ContextMenuItem disabled={busy} onClick={() => create("folder", item.id)}>New folder</ContextMenuItem><ContextMenuItem onClick={() => changeFilter(folderQualifier(item.id))}>Focus folder</ContextMenuItem></>}
+      {item.type === "folder" && <><ContextMenuItem disabled={busy} onClick={() => create("note", item.id)}>New file</ContextMenuItem><ContextMenuItem disabled={busy} onClick={() => create("folder", item.id)}>New folder</ContextMenuItem><ContextMenuItem disabled={busy} onClick={() => void openTaskPage(item.id)}>Task page</ContextMenuItem><ContextMenuItem onClick={() => router.push(`/app/collections?folder=${encodeURIComponent(item.id)}`)}>Collection</ContextMenuItem><ContextMenuItem onClick={() => changeFilter(folderQualifier(item.id))}>Focus folder</ContextMenuItem></>}
       {item.type === "note" && <ContextMenuItem disabled={busy} onClick={() => openBookmarkDialog(item.id)}>{mark ? "Edit bookmark" : "Bookmark"}</ContextMenuItem>}
       <ContextMenuItem disabled={busy} onClick={() => start("rename", item)}>Rename</ContextMenuItem>
       <ContextMenuItem disabled={busy} onClick={() => start("move", item)}>Move to…</ContextMenuItem>
@@ -872,7 +879,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
     <ConfirmDialog open={bulkPurgeOpen} onOpenChange={open => !open && setBulkPurgeOpen(false)} title={`Delete ${selected.size} files forever?`} description="This cannot be undone." confirmLabel="Delete forever" destructive onConfirm={async () => {
       if (await bulk({ action: "purge", ids: [...selected] }, "Could not delete files.")) setBulkPurgeOpen(false);
     }} />
-    <ConfirmDialog open={deleteFolderTarget !== null} onOpenChange={open => !open && setDeleteFolderTarget(null)} title={`Delete folder "${deleteFolderTarget?.name}"?`} description={deleteFolderTarget ? `Files inside will move up to "${deleteFolderTarget.parent || "Files (root)"}" and keep their subfolders. The folder itself and its empty subfolders are removed.` : ""} confirmLabel="Delete folder" destructive onConfirm={async () => {
+    <ConfirmDialog open={deleteFolderTarget !== null} onOpenChange={open => !open && setDeleteFolderTarget(null)} title={`Delete folder "${deleteFolderTarget?.name}"?`} description={deleteFolderTarget ? `Files inside will move up to "${deleteFolderTarget.parent || "Files (root)"}" and keep their subfolders. The folder and its own collection settings are removed. Notes keep their property values.` : ""} confirmLabel="Delete folder" destructive onConfirm={async () => {
       if (!deleteFolderTarget) return;
       try { await request(`/api/folders?path=${encodeURIComponent(deleteFolderTarget.id)}`, "DELETE"); setDeleteFolderTarget(null); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not delete folder."); }
     }} />

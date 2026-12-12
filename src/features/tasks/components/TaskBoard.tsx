@@ -21,7 +21,7 @@ export function TaskBoard({ context, columns }: { context: WorkspaceContext; col
   return (
     <div className="flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto p-3 sm:p-6" data-testid="tasks-board">
       {summary.error && <Button variant="outline" size="sm" className="self-start" onClick={summary.retry}>Retry loading counts</Button>}
-      {columns.map((column) => (
+      {columns.filter(column => column.column !== undefined || counts?.other !== 0).map((column) => (
         <Column key={column.column === undefined ? "other" : `column:${column.column}`} column={column} count={count(column)} context={context}
           dragging={() => Boolean(dragged.current)}
           onDrag={(task) => { dragged.current = task; }}
@@ -47,7 +47,7 @@ function Column({ column, count, context, dragging, onDrag, onDrop }: {
   const droppable = column.column !== undefined;
   return (
     <section aria-label={`${column.label} column`}
-      className={cn("flex w-72 shrink-0 snap-start flex-col rounded-lg border bg-muted/30", over && "ring-2 ring-ring/50")}
+      className={cn("flex w-72 shrink-0 snap-start flex-col rounded-lg bg-muted/40", over && "ring-2 ring-ring/50")}
       onDragOver={(e) => { if (droppable && dragging()) { e.preventDefault(); setOver(true); } }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => {

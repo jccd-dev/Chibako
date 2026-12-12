@@ -405,6 +405,10 @@ See [how agent memory works](docs/AGENT-MEMORY.md) for retrieval, saving, and li
 
 ## 🔌 REST API reference
 
+Use **Collection** in a folder menu to share fields and save table or board views for its direct ordinary notes. Each note keeps its values in Markdown. Back up the SQLite vault to preserve field definitions and saved views. Disabling a collection keeps its settings. Deleting its folder removes that folder’s settings.
+
+Property registration now requires `schema:write` and returns HTTP 409 for an existing vault key. Clients that used `notes:write` to register fields can save note-local definitions instead. Read the latest revision before changing collection or local settings. On HTTP 409, reload and reconcile the changes.
+
 | Method | Path | Scope | Description |
 |---|---|---|
 | GET | `/api/notes` | `notes:read` | List all notes (summary only) |
@@ -417,6 +421,13 @@ See [how agent memory works](docs/AGENT-MEMORY.md) for retrieval, saving, and li
 | GET | `/api/embeddings` | `notes:read` | Semantic recall status (indexed/stale/error) |
 | POST | `/api/embeddings/reindex` | `notes:write` | Reindex embeddings (no-op when disabled) |
 | GET | `/api/graph` | `notes:read` | Nodes + edges |
+| GET | `/api/properties` | `schema:read` | Vault definitions |
+| GET | `/api/properties?note_id=…` or `?folder=…` | `notes:read` | Effective fields and sources, also available via MCP `get_property_defs` |
+| POST | `/api/properties/register` | `schema:write` | Register a new global field |
+| PUT | `/api/properties/local` | `notes:write` | Replace local fields using `note_id`, `revision` and `fields` |
+| GET | `/api/collections?folder=…` | `notes:read` | Collection settings and revision |
+| PUT | `/api/collections` | `schema:write` | Save `folder`, `revision` and `config` containing `enabled`, `fields` and `views` |
+| GET | `/api/collections/query?folder=…` | `notes:read` | Page through a saved view with `view`, `page` and optional board `group` |
 | GET | `/api/schema` | `schema:read` | Knowledge schema (AGENTS.md) |
 | PUT | `/api/schema` | `schema:write` | Update knowledge schema |
 | GET | `/api/keys` | `keys:read` | List API keys |

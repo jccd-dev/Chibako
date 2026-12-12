@@ -1,3 +1,4 @@
+import { assertCollectionMember } from "../features/collections/collections";
 import { validateTaskProperties } from "../features/tasks/projects";
 import { getDb, now, uid } from "./db";
 import { NoteInputError } from "./note-errors";
@@ -168,7 +169,7 @@ function createNoteRecord(input: CreateNoteInput): Note {
 }
 
 /** Copies a Note into its folder under a free "(copy)" title, merging `properties` into the copy's frontmatter. */
-export function duplicateNote(id: string, properties?: Record<string, PropValue | null>): Note | null {
+export function duplicateNote(id: string, properties?: Record<string, PropValue | null>, sidebar = false): Note | null {
   return getDb().transaction(() => {
     const source = getNote(id);
     if (!source) return null;
@@ -178,11 +179,19 @@ export function duplicateNote(id: string, properties?: Record<string, PropValue 
     );
     let title = `${source.title} (copy)`;
     for (let n = 2; taken.has(title); n++) title = `${source.title} (copy ${n})`;
-    return createNoteRecord({ title, folder: source.folder, content: source.content, kind: source.kind, properties });
+    if (sidebar) {
+      const names = new Set([...taken].map(name => name.toLowerCase()));
+      title = source.title + " copy";
+      for (let n = 2; names.has(title.toLowerCase()); n++) title = source.title + " copy " + n;
+    }
+    const copy = createNoteRecord({ title, folder: source.folder, content: source.content, kind: source.kind === "index" ? "note" : source.kind, properties });
+    getDb().prepare("INSERT INTO note_property_defs(note_id,fields,revision) SELECT ?,fields,1 FROM note_property_defs WHERE note_id=?").run(copy.id,id);
+    return copy;
   })();
 }
 
 export interface UpdateNoteInput {
+  collection?: {folder:string; revision:number};
   expected_revision?: number;
   title?: string;
   folder?: string;
@@ -205,6 +214,7 @@ function updateNoteRecord(id: string, input: UpdateNoteInput): Note | null {
     throw new NoteInputError("This note changed elsewhere. Copy your draft before reloading the latest version.", 409);
   }
 
+  if (input.collection) assertCollectionMember(id,input.collection);
   const title = input.title?.trim() || existing.title;
   const folder = normalizeFolder(input.folder ?? existing.folder);
   const renamed = title !== existing.title || folder !== existing.folder;

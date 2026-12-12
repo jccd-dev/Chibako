@@ -4,7 +4,7 @@ import { NoteInputError } from "../../lib/note-errors";
 import { isNoteDate } from "../calendar/note-dates";
 import { getPropertyDefs } from "../../lib/properties";
 import type { ProjectConfigInput } from "./project-config";
-import { taskStatuses, type ProjectConfig } from "./workflow";
+import { DEFAULT_TASK_STATUSES, taskStatuses, type ProjectConfig } from "./workflow";
 
 export interface ProjectChoice extends ProjectConfig {
   id: string;
@@ -32,15 +32,20 @@ export function getProject(id: string): ProjectChoice | null {
   return row ? toChoice(row) : null;
 }
 
+export function projectInFolder(folder: string): ProjectChoice | null {
+  const row = getDb().prepare(`${PROJECT_SELECT} AND n.folder = ? ORDER BY n.title, n.id LIMIT 1`).get(folder) as ProjectRow | undefined;
+  return row ? toChoice(row) : null;
+}
+
 export function isProject(id: string): boolean {
   return Boolean(getDb().prepare(`SELECT 1 FROM task_projects p JOIN notes n ON n.id = p.note_id
     WHERE p.note_id = ? AND n.deleted_at IS NULL`).get(id));
 }
 
 export function enableProject(id: string): void {
-  const result = getDb().prepare(`INSERT INTO task_projects(note_id)
-    SELECT id FROM notes WHERE id = ? AND deleted_at IS NULL AND lower(coalesce(json_extract(properties, '$.type'), '')) <> 'task'
-    ON CONFLICT(note_id) DO NOTHING`).run(id);
+  const result = getDb().prepare(`INSERT INTO task_projects(note_id, config)
+    SELECT id, ? FROM notes WHERE id = ? AND deleted_at IS NULL AND lower(coalesce(json_extract(properties, '$.type'), '')) <> 'task'
+    ON CONFLICT(note_id) DO NOTHING`).run(JSON.stringify({ statuses: DEFAULT_TASK_STATUSES, fields: [] }), id);
   if (!result.changes && !isProject(id)) throw new NoteInputError("Choose an existing non-task note.");
 }
 
@@ -56,19 +61,20 @@ export function configureProject(id: string, config: ProjectConfigInput, revisio
   return getProject(id)!;
 }
 
-export function validateTaskProperties(id: string, next: NoteProperties, previous: NoteProperties = {}): void {
+export function validateTaskProperties(id: string, next: NoteProperties, previous?: NoteProperties): void {
   const project = next.task_project_id;
   const task = String(next.type).toLowerCase() === "task";
-  const moved = project !== previous.task_project_id;
-  if (task && next.type !== previous.type && isProject(id)) throw new NoteInputError("A project cannot be a task.");
-  if (project !== undefined && (moved || next.type !== previous.type)) {
+  const moved = project !== previous?.task_project_id;
+  if (task && next.type !== previous?.type && isProject(id)) throw new NoteInputError("A project cannot be a task.");
+  if (project !== undefined && (moved || next.type !== previous?.type)) {
     if (!task) throw new NoteInputError("Move this task to Inbox before changing its type.");
     if (typeof project !== "string" || !isProject(project)) throw new NoteInputError("Choose an active project for this task.");
   }
   if (!task) return;
   const config = typeof project === "string" ? getProject(project) : null;
-  const statusChanged = next.status !== previous.status || (moved && previous.status !== undefined);
-  if (statusChanged && (next.status !== undefined || moved) && (project || previous.type === next.type)) {
+  const converting = String(previous?.type).toLowerCase() !== "task";
+  const statusChanged = converting || next.status !== previous?.status || (moved && previous?.status !== undefined);
+  if ((previous || project) && statusChanged && (next.status !== undefined || (moved && previous?.status !== undefined))) {
     const allowed = taskStatuses(config, getPropertyDefs()).map((s) => s.name);
     if (typeof next.status !== "string" || (allowed.length && !allowed.includes(next.status))) {
       throw new NoteInputError(`Choose a task status${config ? ` for ${config.title}` : ""}: ${allowed.join(", ")}.`);
@@ -76,7 +82,7 @@ export function validateTaskProperties(id: string, next: NoteProperties, previou
   }
   for (const def of config?.fields ?? []) {
     const value = next[def.name];
-    if (value === undefined || value === previous[def.name]) continue;
+    if (value === undefined || (value === previous?.[def.name] && !moved && !converting)) continue;
     const valid = def.type === "number" ? typeof value === "number"
       : def.type === "checkbox" ? typeof value === "boolean"
       : def.type === "date" ? isNoteDate(value)
@@ -84,4 +90,12 @@ export function validateTaskProperties(id: string, next: NoteProperties, previou
       : !Array.isArray(value);
     if (!valid) throw new NoteInputError(`Choose a valid ${def.name} for ${config!.title}.`);
   }
+}
+
+
+export function projectStatusCounts(id: string): Array<{ status: string | null; count: number }> {
+  if (!isProject(id)) throw new NoteInputError("Project not found.", 404);
+  return getDb().prepare(`SELECT json_extract(properties, '$.status') AS status, count(*) AS count FROM notes
+    WHERE deleted_at IS NULL AND lower(json_extract(properties, '$.type')) = 'task'
+    AND json_extract(properties, '$.task_project_id') = ? GROUP BY 1`).all(id) as Array<{ status: string | null; count: number }>;
 }

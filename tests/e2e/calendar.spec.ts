@@ -170,10 +170,7 @@ test("Calendar creates, edits and filters a task without leaving the page", asyn
   await page.getByLabel("Search folders").fill("acme");
   await expect(page.getByRole("option", { name: "Work", exact: true })).toHaveCount(0);
   await page.getByRole("option", { name: "Projects/Acme", exact: true }).click();
-  await expect(drawer.getByTestId("task-target-folder")).toHaveText("Saves to Projects/Acme/Tasks");
-  await drawer.getByRole("checkbox", { name: "Put it in a Tasks subfolder" }).click();
-  await expect(drawer.getByTestId("task-target-folder")).toHaveText("Saves to Projects/Acme");
-  await drawer.getByRole("checkbox", { name: "Put it in a Tasks subfolder" }).click();
+  await expect(drawer.getByLabel("Task folder", { exact: true })).toHaveText("Projects/Acme");
   await expect(drawer.getByLabel("Task type", { exact: true })).toHaveText("task");
   await chooseTaskOption(page, "Task status", "Not started");
   await chooseTaskOption(page, "Task priority", "High");
@@ -182,7 +179,7 @@ test("Calendar creates, edits and filters a task without leaving the page", asyn
   await expect(page).toHaveURL(`/app/calendar?date=${day}`);
 
   const folders = (await (await page.request.get("/api/folders")).json()).folders as string[];
-  expect(folders).toContain("Projects/Acme/Tasks");
+  expect(folders).toContain("Projects/Acme");
   const dated = (await (await page.request.get(`/api/calendar?from=${day}&to=${day}`)).json()).notes as { id: string; title: string; properties: Record<string, unknown> }[];
   const shipped = dated.find((n) => n.title === `Ship ${suffix}`);
   expect(shipped?.properties.type).toBe("task");
@@ -194,7 +191,7 @@ test("Calendar creates, edits and filters a task without leaving the page", asyn
   await expect(drawer).toBeHidden();
   const list = page.getByTestId("calendar-note-list");
   const row = list.getByRole("listitem").filter({ hasText: `Ship ${suffix}` });
-  await expect(row).toContainText("Projects/Acme/Tasks");
+  await expect(row).toContainText("Projects/Acme");
   await expect(row).toContainText("Not started");
   await expect(row).toContainText("High");
 

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import type { PropertyDef } from "@/lib/property-types";
 import type { ProjectChoice } from "@/features/tasks/projects";
-import { STATUS_GROUP_LABELS, taskStatuses, type StatusGroup, type TaskStatus } from "@/features/tasks/workflow";
+import { DEFAULT_TASK_STATUSES, STATUS_GROUP_LABELS, taskStatuses, type StatusGroup, type TaskStatus } from "@/features/tasks/workflow";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -28,6 +28,22 @@ export function ProjectWorkflowDialog({ project, defs, onClose, onSaved }: {
   const [fields, setFields] = useState(() => project.fields.map((f) => ({ ...f, options: f.options?.join(", ") ?? "" })));
   const [revision] = useState(project.revision);
   const [saving, setSaving] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [resetPreview, setResetPreview] = useState<Array<{ status: string | null; count: number }> | null>(null);
+
+  async function previewDefaults() {
+    setPreviewLoading(true);
+    try {
+      const response = await fetch(`/api/task-projects?project=${project.id}&preview=1`);
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data.statusCounts)) throw new Error(data.error || "Could not preview the reset.");
+      setResetPreview(data.statusCounts.filter((row: {status: string | null}) => !DEFAULT_TASK_STATUSES.some(status => status.name === row.status)));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not preview the reset.");
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
 
   async function save() {
     setSaving(true);
@@ -74,6 +90,19 @@ export function ProjectWorkflowDialog({ project, defs, onClose, onSaved }: {
             </div>
           ))}
           <Button variant="outline" size="sm" className="justify-self-start" onClick={() => setStatuses([...statuses, { name: "", group: "todo" }])}>Add status</Button>
+          <Button variant="ghost" size="sm" className="justify-self-start" disabled={saving || previewLoading} onClick={() => void previewDefaults()}>Reset to three defaults</Button>
+          {resetPreview && (
+            <div className="grid gap-2 rounded-md border p-3 text-sm" role="region" aria-label="Workflow reset preview">
+              <p>The workflow will use Not started, In progress and Done. Existing task values stay unchanged.</p>
+              <p>{resetPreview.reduce((sum, row) => sum + row.count, 0)} tasks will appear in Other until you choose a new status.</p>
+              <ul>{resetPreview.map((row) => <li key={JSON.stringify(row.status)}>{row.status || "No status"} · {row.count}</li>)}</ul>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => setResetPreview(null)}>Keep current statuses</Button>
+                <Button size="sm" onClick={() => { setStatuses(DEFAULT_TASK_STATUSES.map((status) => ({ ...status }))); setResetPreview(null); }}>Use three defaults</Button>
+              </div>
+              <p className="text-xs text-muted-foreground">Save the workflow to apply this change. Counts reflect saved tasks at preview time.</p>
+            </div>
+          )}
         </fieldset>
         <fieldset className="grid gap-2">
           <legend className="mb-1 text-sm font-medium">Fields</legend>

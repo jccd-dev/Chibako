@@ -19,7 +19,7 @@ let _dbIdentity: string | null = null;
  * as any migration an older image cannot run against, so downgrades are refused
  * before any write. Images that predate the stamp cannot enforce it.
  */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 const FINANCE_ACCOUNT_COLUMNS = `
     id TEXT PRIMARY KEY,
@@ -512,6 +512,12 @@ function openDb(): Database.Database {
       WHEN OLD.content <> NEW.content BEGIN
         UPDATE notes SET content_revision = OLD.content_revision + 1 WHERE id = NEW.id;
       END;
+      CREATE TABLE IF NOT EXISTS folder_collections (
+        folder TEXT PRIMARY KEY REFERENCES folders(path) ON DELETE CASCADE ON UPDATE CASCADE,
+        config TEXT NOT NULL, revision INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS note_property_defs (
+        note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+        fields TEXT NOT NULL, revision INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS task_projects (note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
         config TEXT NOT NULL DEFAULT '{}', revision INTEGER NOT NULL DEFAULT 1);
       CREATE INDEX IF NOT EXISTS idx_task_project ON notes(json_extract(properties, '$.task_project_id'), title, id)

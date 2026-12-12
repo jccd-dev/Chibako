@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { saveCollection, saveLocalFields } from "../src/features/collections/collections";
 import { createFolder, folderTree } from "../src/features/organization/folders";
 import { createMcpServer } from "../src/mcp/create-server";
 import { getDb } from "../src/lib/db";
@@ -148,4 +149,53 @@ test("project membership follows note IDs and status writes reject stale revisio
     await client.close();
     await server.close();
   }
+});
+
+
+test("contextual property definitions share collection choices and require note read access", async () => {
+  createFolder("MCP collection");
+  saveCollection("MCP collection", 0, { enabled: true, fields: [{ name: "stage", type: "select", options: ["Idea", "Published"] }], views: [] });
+  const note = createNote({ title: "Collection member", folder: "MCP collection" });
+  saveLocalFields(note.id, 0, [{ name: "reviewer", type: "string" }]);
+  const schema = await connect(["schema:read"], "remote");
+  const reader = await connect(["notes:read"], "remote");
+  try {
+    const global = await schema.client.callTool({ name: "get_property_defs", arguments: {} });
+    assert.equal(global.isError, undefined);
+    assert.equal((global.structuredContent as { properties: Array<{ name: string }> }).properties.some((d) => d.name === "stage"), false);
+    const denied = await schema.client.callTool({ name: "get_property_defs", arguments: { note_id: note.id } });
+    assert.equal(denied.isError, true);
+    assert.equal(denied.structuredContent, undefined);
+    const read = async (context: { note_id?: string; folder?: string }) => reader.client.callTool({ name: "get_property_defs", arguments: context });
+    const effective = (await read({ note_id: note.id })).structuredContent as { properties: Array<{ name: string; source: string; options?: string[] }> };
+    assert.deepEqual(effective.properties.find((d) => d.name === "stage"), { name: "stage", type: "select", options: ["Idea", "Published"], source: "collection" });
+    assert.equal(effective.properties.find((d) => d.name === "reviewer")?.source, "note");
+    const folder = (await read({ folder: "MCP collection" })).structuredContent as typeof effective;
+    assert.equal(folder.properties.some((d) => d.name === "stage"), true);
+    assert.equal(folder.properties.some((d) => d.name === "reviewer"), false);
+    for (const context of [{ note_id: note.id, folder: "MCP collection" }, { note_id: "" }, { folder: "" }, { note_id: "missing" }]) {
+      assert.equal((await read(context)).isError, true);
+    }
+  } finally {
+    await schema.client.close(); await schema.server.close();
+    await reader.client.close(); await reader.server.close();
+  }
+});
+
+test("generic MCP note writes reject invalid task statuses without partial changes", async () => {
+  const note = createNote({ title: "MCP conversion", properties: { status: "Draft" } });
+  const writer = await connect(["notes:write"], "remote");
+  try {
+    for (const name of ["update_note", "set_properties"]) {
+      const result = await writer.client.callTool({ name, arguments: { id: note.id, properties: { type: "task" } } });
+      assert.equal(result.isError, true);
+      assert.match((result.content as Array<{ text: string }>)[0].text, /Choose a task status/);
+      assert.equal(getNote(note.id)?.properties.type, undefined);
+    }
+    const project = createNote({title:"MCP project"});
+    enableProject(project.id);
+    const created = await writer.client.callTool({ name: "create_note", arguments: { title: "Invalid task", content: "", properties: { type: "task", task_project_id: project.id, status: "Draft" } } });
+    assert.equal(created.isError, true);
+    assert.equal(searchNotes("Invalid task").length, 0);
+  } finally { await writer.client.close(); await writer.server.close(); }
 });

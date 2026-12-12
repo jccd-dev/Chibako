@@ -6,7 +6,7 @@ import { parseChoices } from "@/features/calendar/task-table";
 import { folderChoices } from "@/features/calendar/task-folder";
 import { listProjects } from "@/features/tasks/projects";
 import { TASK_SORTS, TASK_VIEWS } from "@/features/tasks/tasks";
-import { taskStatuses } from "@/features/tasks/workflow";
+import { projectLabels, statusFilterOptions } from "@/features/tasks/workflow";
 import { TaskWorkspace } from "@/features/tasks/components/TaskWorkspace";
 import { cn } from "@/lib/utils";
 
@@ -26,14 +26,15 @@ export default async function TasksPage({ searchParams }: {
   const view = project ? "all" : oneOf(query.view, TASK_VIEWS, "all");
   const layout = oneOf(query.layout, ["table", "board"] as const, "table");
   const options = (name: string) => defs.find((def) => def.name === name && def.type === "select")?.options ?? [];
-  const statusOptions = project ? taskStatuses(project, defs).map((s) => s.name) : options("status");
+  const statusOptions = statusFilterOptions(project, defs, view !== "inbox");
   const link = (params: string, label: string, active: boolean) => (
     <Link key={params} href={`/app/tasks${params}${layout === "board" ? `${params ? "&" : "?"}layout=board` : ""}`} aria-current={active ? "page" : undefined}
       className={cn("shrink-0 rounded-md px-2.5 py-1 text-sm hover:bg-muted", active && "bg-muted font-medium")}>
       {label}
     </Link>
   );
-  const title = project ? project.title : { all: "All tasks", inbox: "Inbox", notes: "All notes" }[view];
+  const names = projectLabels(projects);
+  const title = project ? names.get(project.id) : { all: "All tasks", inbox: "Inbox", notes: "All notes" }[view];
 
   return (
     <TaskWorkspace
@@ -61,7 +62,7 @@ export default async function TasksPage({ searchParams }: {
             {link("", "All tasks", !project && view === "all")}
             {link("?view=inbox", "Inbox", !project && view === "inbox")}
             {link("?view=notes", "All notes", !project && view === "notes")}
-            {projects.map((p) => link(`?project=${p.id}`, p.title, p.id === project?.id))}
+            {projects.map((p) => link(`?project=${p.id}`, names.get(p.id)!, p.id === project?.id))}
           </nav>
         </header>
       )}
