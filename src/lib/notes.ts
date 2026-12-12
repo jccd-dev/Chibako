@@ -1,3 +1,4 @@
+import { validateTaskProperties } from "../features/tasks/projects";
 import { getDb, now, uid } from "./db";
 import { NoteInputError } from "./note-errors";
 import { ensureFolder, normalizeFolder } from "../features/organization/folders";
@@ -28,6 +29,7 @@ export function isNoteKind(value: unknown): value is NoteKind {
 export type { NoteProperties, PropValue };
 
 export interface Note {
+  content_revision: number;
   id: string;
   title: string;
   folder: string;
@@ -154,6 +156,7 @@ function createNoteRecord(input: CreateNoteInput): Note {
   const kind = input.kind ?? "note";
   const ts = now();
   const props = parseFrontmatter(content).props;
+  validateTaskProperties(id, props);
   db.prepare(`INSERT INTO notes (id, title, folder, content, kind, properties, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`).run(
     id, title, folder, content, kind, JSON.stringify(props), ts, ts
   );
@@ -180,6 +183,7 @@ export function duplicateNote(id: string, properties?: Record<string, PropValue 
 }
 
 export interface UpdateNoteInput {
+  expected_revision?: number;
   title?: string;
   folder?: string;
   content?: string;
@@ -197,6 +201,9 @@ function updateNoteRecord(id: string, input: UpdateNoteInput): Note | null {
   const db = getDb();
   const existing = getNote(id, true);
   if (!existing) return null;
+  if (input.expected_revision !== undefined && (existing.deleted_at !== null || input.expected_revision !== existing.content_revision)) {
+    throw new NoteInputError("This note changed elsewhere. Copy your draft before reloading the latest version.", 409);
+  }
 
   const title = input.title?.trim() || existing.title;
   const folder = normalizeFolder(input.folder ?? existing.folder);
@@ -210,12 +217,14 @@ function updateNoteRecord(id: string, input: UpdateNoteInput): Note | null {
   if (input.properties && Object.keys(input.properties).length > 0) {
     content = applyFrontmatter(content, input.properties);
   }
+  const props = parseFrontmatter(content).props;
+  validateTaskProperties(id, props, existing.properties);
   const kind = input.kind ?? existing.kind;
   const pinned = input.is_pinned ?? existing.is_pinned;
   const ts = now();
 
   db.prepare(`UPDATE notes SET title = ?, folder = ?, content = ?, kind = ?, is_pinned = ?, properties = ?, updated_at = ? WHERE id = ?`).run(
-    title, folder, content, kind, pinned ? 1 : 0, JSON.stringify(parseFrontmatter(content).props), ts, id
+    title, folder, content, kind, pinned ? 1 : 0, JSON.stringify(props), ts, id
   );
   db.prepare(`DELETE FROM notes_fts WHERE id = ?`).run(id);
   db.prepare(`INSERT INTO notes_fts (id, title, content, folder) VALUES (?,?,?,?)`).run(id, title, stripFrontmatter(content), folder);

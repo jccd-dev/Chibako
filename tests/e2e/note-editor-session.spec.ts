@@ -77,7 +77,7 @@ test("editor saves a create, queues edits, and retains a failed patch for Retry"
 
   await content.fill("second body");
   releaseCreate();
-  await expect.poll(() => patchBody).toEqual({ content: "second body" });
+  await expect.poll(() => patchBody).toEqual({ content: "second body", expected_revision: 1 });
   await expect(page).toHaveURL(/\/app\/note\/(?!new$)[^/]+$/);
   await expect.poll(async () => {
     const response = await page.request.get(`/api/notes/${page.url().split("/").at(-1)}`);

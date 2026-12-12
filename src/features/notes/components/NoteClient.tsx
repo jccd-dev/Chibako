@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { Note, NoteKind, NoteSummary } from "@/lib/notes";
 import type { Bookmark } from "@/lib/bookmarks";
+import { ProjectTasks } from "@/features/tasks/components/ProjectTasks";
+import { NoteTaskPanel } from "@/features/tasks/components/NoteTaskPanel";
 import { applyFrontmatter, parseFrontmatter, serializeFrontmatter, type PropValue } from "@/lib/markdown";
 import { PROPERTY_TYPES, selectChoices, type PropertyDef, type PropertyType } from "@/lib/property-types";
 import { PropDateInput } from "@/features/notes/components/PropDateInput";
@@ -249,17 +251,6 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
   }, []);
 
   const session = useNoteEditorSession(initial, {
-    save: async (current, patch, full) => {
-      const response = await fetch(current ? `/api/notes/${current.id}` : "/api/notes", {
-        method: current ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(current ? patch : full),
-        keepalive: true,
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Save failed");
-      return data.note as Note;
-    },
     onSaved: (savedNote, created, switching) => {
       schedulePostSaveRefresh(savedNote, created);
       if (created && !switching) router.replace(`/app/note/${savedNote.id}`);
@@ -392,6 +383,13 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
   const defFor = useCallback((key: string) => propDefs.find((d) => d.name === key), [propDefs]);
 
   const fm = useMemo(() => parseFrontmatter(content), [content]);
+  const isTaskNote = String(fm.props.type).toLowerCase() === "task";
+  const [taskKeys, setTaskKeys] = useState<string[]>([]);
+  const projectTasks = note && !isTaskNote && <ProjectTasks key={note.id} projectId={note.id} defs={propDefs} />;
+  const taskPanel = note && (
+    <NoteTaskPanel key={note.id} noteId={note.id} props={fm.props} defs={propDefs} onKeys={setTaskKeys}
+      onChange={(next) => handleChangeContent(applyFrontmatter(content, next))} />
+  );
   const propKeys = useMemo(() => {
     const present = new Set(Object.keys(fm.props));
     // dictionary order first, then any ad-hoc keys in insertion order
@@ -399,6 +397,7 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
     for (const k of present) if (!keys.includes(k)) keys.push(k);
     return keys;
   }, [fm, propDefs]);
+  const editablePropKeys = propKeys.filter((key) => !taskKeys.includes(key));
 
   /** Type for a property: dictionary wins; otherwise inferred from the value shape. */
   function propType(key: string): PropertyType {
@@ -848,7 +847,7 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
         className="mb-1 text-muted-foreground"
       >
         <IconChevron className={cn("transition-transform", showProps && "rotate-90")} />
-        Properties{propKeys.length > 0 && ` (${propKeys.length})`}
+        Properties{editablePropKeys.length > 0 && ` (${editablePropKeys.length})`}
       </Button>
     );
   }
@@ -869,9 +868,9 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
 
   /** Shared typed-properties editor shown above both the source and rich editors. */
   function renderPropertyEditor() {
-    return (propKeys.length > 0 || addingProp) ? (
+    return (editablePropKeys.length > 0 || addingProp) ? (
       <div key={`${note?.id ?? "new"}-props`} className="mb-3 rounded-lg border border-border bg-muted/40 px-3 py-2" data-testid="properties">
-        {propKeys.map((key) => {
+        {editablePropKeys.map((key) => {
           const type = propType(key);
           const def = defFor(key);
           const value = fm.props[key];
@@ -1180,6 +1179,7 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
                 {titleInputJSX()}
                 {propsToggleJSX()}
                 {showProps && renderPropertyEditor()}
+                {taskPanel}
                 <RichTextEditor
                   noteId={note?.id ?? "new"}
                   markdown={fm.body}
@@ -1202,6 +1202,7 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
                 {titleInputJSX()}
                 {propsToggleJSX()}
                 {showProps && renderPropertyEditor()}
+                {taskPanel}
                 <textarea
                 ref={textareaRef}
                 className="editor"
@@ -1259,6 +1260,7 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
             <div className={cn("min-h-0 overflow-y-auto px-6 py-4", showEdit ? "h-1/2 w-full md:h-auto md:w-1/2" : "w-full")}>
               <div className="mx-auto w-full max-w-[88ch]">
                 {!showEdit && titleInputJSX()}
+                {!showEdit && projectTasks}
                 {propKeys.length > 0 && (
                 <div className="mb-4 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-[13px]">
                   {propKeys.map((key) => {

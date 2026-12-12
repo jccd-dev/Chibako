@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { LoadingStatus } from "@/components/LoadingStatus";
@@ -113,6 +114,7 @@ export function TasksView({ initialNotes, vaultFolders, statusOptions, priorityO
           <p className="text-xs text-muted-foreground">{count} task{count === 1 ? "" : "s"}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link href="/app/tasks?inbox=1" className="text-sm font-medium hover:underline">Inbox</Link>
           <FolderPicker aria-label="Filter by folder" folders={folders} value={folder} emptyLabel="All folders" onChange={selectFolder} />
           <Button onClick={() => openNote(null)}>
             <IconPlus data-icon="inline-start" />New task

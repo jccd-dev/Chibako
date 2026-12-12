@@ -1,3 +1,4 @@
+import { listTasks, updateTaskStatus } from "../features/tasks/tasks";
 import { confirmStatement } from "../features/finance/statements";
 import { getCardPaymentOptions, recordCardPayment } from "../features/finance/card-payments";
 import { recordCardPaymentSchema } from "../features/finance/credit-cycle-types";
@@ -154,6 +155,33 @@ if (options.memoryPrincipal?.scopes.includes("memory:write")) {
     annotations: READ_ONLY,
   }, (args) => memoryResult(() => readMemory(principal, args)));
 }
+
+if (authorized(["notes:read"])) server.registerTool("list_tasks", {
+  title: "List tasks",
+  description: "Read tasks and their current status and content_revision. Omit project_id for all tasks, use null for Inbox or a project note ID for one project.",
+  inputSchema: z.object({
+    project_id: z.string().uuid().nullable().optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+    offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  }).strict(),
+  annotations: READ_ONLY,
+}, ({ project_id, limit, offset }) => ok(listTasks(project_id, limit, offset)));
+
+if (authorized(["notes:write"])) server.registerTool("update_task", {
+  title: "Update task status",
+  description: "Set a task status using its content_revision from list_tasks as expected_revision. Read again on conflict.",
+  inputSchema: z.object({
+    id: z.string().uuid(), status: z.string().trim().min(1).max(200).regex(/^[^\r\n]+$/),
+    expected_revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  }).strict(),
+  annotations: MUTATING,
+}, ({ id, status, expected_revision }) => {
+  try {
+    return ok(updateTaskStatus(id, status, expected_revision));
+  } catch (error) {
+    return fail(error instanceof NoteInputError ? error.message : "Could not update task.");
+  }
+});
 
 if (authorized(["notes:read"])) server.registerTool("list_notes", {
   title: "List notes",

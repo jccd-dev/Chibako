@@ -136,3 +136,145 @@ test("Closing an unsaved new task asks to save or discard it", async ({ page }) 
   await expect(drawer).toBeHidden();
   await expect(table.getByText(`${title} discarded`)).toHaveCount(0);
 });
+
+test("a project note lists its tasks and Inbox offers unassigned tasks", async ({ page }) => {
+  await authenticate(page);
+  const suffix = Date.now();
+  const projectResponse = await page.request.post("/api/notes", {
+    data: { title: `Project ${suffix}`, folder: "Projects", content: "# Project brief" },
+  });
+  expect(projectResponse.ok()).toBeTruthy();
+  const project = (await projectResponse.json()).note as { id: string };
+  await page.goto(`/app/note/${project.id}`);
+  await page.getByRole("button", { name: "Use as project" }).click();
+  const projectTasks = page.getByRole("region", { name: "Project tasks" });
+  await expect(projectTasks).toBeVisible();
+  const taskResponse = await page.request.post("/api/notes", {
+    data: {
+      title: `Assigned task ${suffix}`,
+      folder: "Elsewhere",
+      properties: { type: "task", status: "Not started", task_project_id: project.id },
+    },
+  });
+  const inboxResponse = await page.request.post("/api/notes", {
+    data: { title: `Inbox task ${suffix}`, properties: { type: "task", status: "In progress" } },
+  });
+  expect(taskResponse.ok()).toBeTruthy();
+  expect(inboxResponse.ok()).toBeTruthy();
+
+  await page.reload();
+  await expect(projectTasks).toContainText(`Assigned task ${suffix}`);
+  await expect(projectTasks).not.toContainText(`Inbox task ${suffix}`);
+  const renameResponse = await page.request.post("/api/notes", {
+    data: {
+      title: `Rename task ${suffix}`,
+      folder: "Elsewhere",
+      properties: { type: "task", status: "Not started", task_project_id: project.id },
+    },
+  });
+  expect(renameResponse.ok()).toBeTruthy();
+  const renameTask = (await renameResponse.json()).note as { id: string; content_revision: number };
+  await page.reload();
+  await projectTasks.getByRole("button", { name: `Rename task ${suffix}` }).click();
+  const renameDrawer = page.getByRole("dialog");
+  await expect(renameDrawer.getByLabel("Task title")).toBeVisible();
+  const remoteStatus = await page.request.patch(`/api/notes/${renameTask.id}`, {
+    data: { expected_revision: renameTask.content_revision, properties: { status: "Done" } },
+  });
+  expect(remoteStatus.ok()).toBeTruthy();
+  await renameDrawer.getByLabel("Task title").fill(`Renamed task ${suffix}`);
+  await expect(renameDrawer.getByRole("status")).toHaveText("Saved");
+  const renamed = await (await page.request.get(`/api/notes/${renameTask.id}`)).json();
+  expect(renamed.note.title).toBe(`Renamed task ${suffix}`);
+  expect(renamed.note.properties.status).toBe("Done");
+
+  await page.reload();
+  const task = (await taskResponse.json()).note as { id: string; content_revision: number };
+  await projectTasks.getByRole("button", { name: `Assigned task ${suffix}` }).click();
+  const drawer = page.getByRole("dialog");
+  const body = drawer.getByLabel("Task body").locator('[contenteditable="true"]');
+  await expect(body).toBeVisible();
+  const remote = await page.request.patch(`/api/notes/${task.id}`, {
+    data: { expected_revision: task.content_revision, properties: { status: "Done" } },
+  });
+  expect(remote.ok()).toBeTruthy();
+  await body.fill(`Unsaved body draft ${suffix}`);
+  await expect(drawer.getByRole("status")).toHaveText("Save failed", { timeout: 5000 });
+  await expect(body).toContainText(`Unsaved body draft ${suffix}`);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeVisible();
+  const afterConflict = await (await page.request.get(`/api/notes/${task.id}`)).json();
+  expect(afterConflict.note.properties.status).toBe("Done");
+  expect(afterConflict.note.content).not.toContain(`Unsaved body draft ${suffix}`);
+
+  await page.goto("/app/tasks?inbox=1");
+  const inbox = page.getByRole("region", { name: "Inbox" });
+  await expect(inbox).toContainText(`Inbox task ${suffix}`);
+  await expect(inbox).not.toContainText(`Assigned task ${suffix}`);
+});
+
+test("project workflows prefill new tasks and require a status choice to move between projects", async ({ page }) => {
+  await authenticate(page);
+  const suffix = Date.now();
+  const createNote = async (data: object) => {
+    const response = await page.request.post("/api/notes", { data });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).note as { id: string };
+  };
+  const release = await createNote({ title: `Release ${suffix}`, folder: "Projects" });
+  const research = await createNote({ title: `Research ${suffix}`, folder: "Projects" });
+  expect((await page.request.post("/api/task-projects", { data: { id: research.id } })).ok()).toBeTruthy();
+  expect((await page.request.patch("/api/task-projects", {
+    data: { id: research.id, revision: 1, config: { statuses: [{ name: "Question", group: "todo" }, { name: "Answered", group: "done" }], fields: [] } },
+  })).ok()).toBeTruthy();
+
+  await page.goto(`/app/note/${release.id}`);
+  await page.getByRole("button", { name: "Use as project" }).click();
+  await page.getByRole("button", { name: "Workflow" }).click();
+  const workflow = page.getByRole("dialog", { name: "Project workflow" });
+  await workflow.getByLabel("Status 3 name").fill("Shipped");
+  await workflow.getByRole("button", { name: "Add field" }).click();
+  await workflow.getByLabel("Field 1 name").fill("estimate");
+  await workflow.getByLabel("Field 1 type").selectOption("number");
+  await workflow.getByRole("button", { name: "Save workflow" }).click();
+  await expect(workflow).toBeHidden();
+
+  const projectTasks = page.getByRole("region", { name: "Project tasks" });
+  await projectTasks.getByRole("button", { name: "New task" }).click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByLabel("Task project", { exact: true })).toHaveText(`Projects/Release ${suffix}`);
+  await expect(drawer.getByLabel("Task status", { exact: true })).toHaveText("Not started");
+  await drawer.getByLabel("Task title").fill(`Ship it ${suffix}`);
+  await drawer.getByLabel("Task estimate").fill("3");
+  await chooseTaskOption(page, "Task status", "Shipped");
+  await drawer.getByRole("button", { name: "Create task" }).click();
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  const page1 = await (await page.request.get(`/api/task-projects?project=${release.id}`)).json();
+  const created = page1.tasks.find((task: { title: string }) => task.title === `Ship it ${suffix}`);
+  expect(created).toMatchObject({ status: "Shipped", status_group: "done" });
+  const before = (await (await page.request.get(`/api/notes/${created.id}`)).json()).note;
+  expect(before.properties).toMatchObject({ estimate: 3, task_project_id: release.id });
+
+  await chooseTaskOption(page, "Task project", `Projects/Research ${suffix}`);
+  const choose = page.getByRole("alertdialog", { name: "Choose a status" });
+  await choose.getByRole("button", { name: "Cancel" }).click();
+  await expect(choose).toBeHidden();
+  await expect(drawer.getByLabel("Task project", { exact: true })).toHaveText(`Projects/Release ${suffix}`);
+  expect((await (await page.request.get(`/api/notes/${created.id}`)).json()).note.content).toBe(before.content);
+
+  await chooseTaskOption(page, "Task project", `Projects/Research ${suffix}`);
+  await choose.getByLabel("Task new status", { exact: true }).click();
+  await page.getByRole("option", { name: "Answered", exact: true }).click();
+  await choose.getByRole("button", { name: "Move task" }).click();
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  const moved = (await (await page.request.get(`/api/notes/${created.id}`)).json()).note;
+  expect(moved.properties).toMatchObject({ task_project_id: research.id, status: "Answered", estimate: 3 });
+  await page.keyboard.press("Escape");
+
+  const plain = await createNote({ title: `Plain note ${suffix}`, content: "Body" });
+  await page.goto(`/app/note/${plain.id}`);
+  await page.getByRole("button", { name: "Make task" }).click();
+  await expect(page.getByRole("region", { name: "Task properties" }).getByLabel("Task status", { exact: true })).toHaveText("Not started");
+  await expect.poll(async () => (await (await page.request.get(`/api/notes/${plain.id}`)).json()).note.properties)
+    .toMatchObject({ type: "task", status: "Not started" });
+});

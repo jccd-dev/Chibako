@@ -19,7 +19,7 @@ let _dbIdentity: string | null = null;
  * as any migration an older image cannot run against, so downgrades are refused
  * before any write. Images that predate the stamp cannot enforce it.
  */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 const FINANCE_ACCOUNT_COLUMNS = `
     id TEXT PRIMARY KEY,
@@ -507,6 +507,18 @@ function openDb(): Database.Database {
     // content remains the source of truth; this column exists for cheap
     // WHERE-based filtering and list payloads, and is re-synced on every write.
     if (!names.has("properties")) db.exec(`ALTER TABLE notes ADD COLUMN properties TEXT NOT NULL DEFAULT '{}'`);
+    if (!names.has("content_revision")) db.exec("ALTER TABLE notes ADD COLUMN content_revision INTEGER NOT NULL DEFAULT 1");
+    db.exec(`CREATE TRIGGER IF NOT EXISTS note_content_revision AFTER UPDATE OF content ON notes
+      WHEN OLD.content <> NEW.content BEGIN
+        UPDATE notes SET content_revision = OLD.content_revision + 1 WHERE id = NEW.id;
+      END;
+      CREATE TABLE IF NOT EXISTS task_projects (note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+        config TEXT NOT NULL DEFAULT '{}', revision INTEGER NOT NULL DEFAULT 1);
+      CREATE INDEX IF NOT EXISTS idx_task_project ON notes(json_extract(properties, '$.task_project_id'), title, id)
+        WHERE deleted_at IS NULL AND json_valid(properties) AND lower(json_extract(properties, '$.type')) = 'task';`);
+    const projectCols = new Set((db.prepare(`PRAGMA table_info(task_projects)`).all() as Array<{ name: string }>).map((c) => c.name));
+    if (!projectCols.has("config")) db.exec(`ALTER TABLE task_projects ADD COLUMN config TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE task_projects ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;`);
     // Embedding freshness metadata (see CONTEXT.md / docs/adr/0001). Guarded the
     // same way so this block re-runs safely on every boot.
     const embCols = db.prepare(`PRAGMA table_info(note_embeddings)`).all() as Array<{ name: string }>;

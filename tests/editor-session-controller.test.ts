@@ -10,6 +10,7 @@ function note(id: string, overrides: Partial<Note> = {}): Note {
     folder: "",
     content: "original",
     kind: "note",
+    content_revision: 1,
     created_at: 1,
     updated_at: 1,
     deleted_at: null,
@@ -316,4 +317,41 @@ test("unload blocking follows dirty state and disposal flushes pending edits", a
   await controller.dispose();
   assert.equal(saves, 1);
   assert.equal(controller.getSnapshot().saveState, "saved");
+});
+
+test("refreshing a dirty draft keeps its original content revision after a conflict", async () => {
+  const original = note("task");
+  const controller = createEditorSessionController(original, {
+    save: async (current) => {
+      assert.equal(current?.content_revision, 1);
+      throw new Error("changed elsewhere");
+    },
+    onSaved: () => assert.fail("unexpected save"),
+    onError: () => {},
+  });
+  controller.patch({ content: "recoverable draft" });
+  controller.refreshFromServer(note("task", { content_revision: 2, content: "updated status" }));
+  await assert.rejects(controller.persist(), /changed elsewhere/);
+  assert.equal(controller.getSnapshot().content, "recoverable draft");
+  assert.equal(controller.shouldBlockUnload(), true);
+});
+
+test("a rename response cannot advance the revision of a draft typed during the request", async () => {
+  const renamed = deferred<Note>();
+  const controller = createEditorSessionController(note("task"), {
+    save: async (current, patch) => {
+      if (patch.title) return renamed.promise;
+      assert.equal(current?.content_revision, 1);
+      throw new Error("changed elsewhere");
+    },
+    onSaved: () => {},
+    onError: () => {},
+  });
+  controller.patch({ title: "Renamed" });
+  const saving = controller.persist();
+  controller.patch({ content: "typed during rename" });
+  renamed.resolve(note("task", { title: "Renamed", content: "agent status", content_revision: 2 }));
+  await assert.rejects(saving, /changed elsewhere/);
+  assert.equal(controller.getSnapshot().content, "typed during rename");
+  assert.equal(controller.getSnapshot().title, "Renamed");
 });

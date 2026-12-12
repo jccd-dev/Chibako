@@ -13,7 +13,11 @@ export const PATCH = withAuth("notes:write", async (req: NextRequest, _scopes, c
   const { id } = await ctx.params;
   const body = await req.json().catch(() => ({}));
   if (!body || typeof body !== "object" || Array.isArray(body)) return Response.json({ error: "Invalid body" }, { status: 400 });
+  if (body.expected_revision !== undefined && (!Number.isSafeInteger(body.expected_revision) || body.expected_revision < 1)) {
+    return Response.json({ error: "Invalid revision" }, { status: 400 });
+  }
   const updated = updateNote(id, {
+    expected_revision: body.expected_revision,
     title: typeof body.title === "string" ? body.title : undefined,
     folder: typeof body.folder === "string" ? body.folder : undefined,
     content: typeof body.content === "string" ? body.content : undefined,

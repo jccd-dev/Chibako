@@ -1,3 +1,4 @@
+import { ProjectTasks } from "@/features/tasks/components/ProjectTasks";
 import { requireAuth } from "@/lib/auth";
 import { listNotes } from "@/lib/notes";
 import { getPropertyDefs } from "@/lib/properties";
@@ -6,10 +7,11 @@ import { TasksView } from "@/features/calendar/components/TasksView";
 import { parseChoices } from "@/features/calendar/task-table";
 
 export default async function TasksPage({ searchParams }: {
-  searchParams: Promise<{ folder?: string | string[]; status?: string | string[]; priority?: string | string[] }>;
+  searchParams: Promise<{ inbox?: string; folder?: string | string[]; status?: string | string[]; priority?: string | string[] }>;
 }) {
   await requireAuth();
-  const { folder, status, priority } = await searchParams;
+  const { folder, status, priority, inbox } = await searchParams;
+  if (inbox === "1") return <div className="h-full overflow-y-auto px-4"><ProjectTasks projectId={null} /></div>;
   const defs = getPropertyDefs();
   const options = (name: string) => defs.find((def) => def.name === name && def.type === "select")?.options ?? [];
   return (
