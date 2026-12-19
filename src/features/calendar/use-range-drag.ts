@@ -1,26 +1,36 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, type PointerEvent as ReactPointerEvent } from "react";
+import { clampOverlayPoint } from "@/components/dnd/drag-math";
+import { usePointerDrag, type DragOrigin } from "@/components/dnd/use-pointer-drag";
 import { rescheduleRange, type DatedNote, type DragMode, type NoteDateRange } from "./note-dates";
-
-/** Touch and pen wait this long before a drag starts, so a swipe still scrolls. */
-const LONG_PRESS_MS = 250;
-const MOVE_SLOP_PX = 6;
 
 export interface RangeDrag {
   note: DatedNote;
   mode: DragMode;
   from: string;
-  over: string;
+  /** Currently targeted day under the pointer, or null when outside the calendar grid. */
+  over: string | null;
   /** Alt/Option held on a move: drop a copy and leave the original. */
   copy: boolean;
+  /** Resulting range if dropped now, or null when outside the grid. */
+  preview: NoteDateRange | null;
+  origin: DragOrigin;
 }
 
-/** Day under a point, from the `data-note-date` on calendar day cells. */
+interface RangeDragItem {
+  note: DatedNote;
+  mode: DragMode;
+  from: string;
+}
+
+/** Day under a point, from the `data-note-date` attribute on calendar day cells. */
 function dayAt(x: number, y: number): string | null {
   for (const element of document.elementsFromPoint(x, y)) {
-    const day = element.getAttribute("data-note-date");
-    if (day) return day;
+    const direct = element.getAttribute("data-note-date");
+    if (direct) return direct;
+    const ancestor = element.closest<HTMLElement>("[data-note-date]");
+    if (ancestor?.dataset.noteDate) return ancestor.dataset.noteDate;
   }
   return null;
 }
@@ -31,91 +41,63 @@ function dayAt(x: number, y: number): string | null {
  * With `canCopy`, holding Alt/Option during a move drops a copy instead.
  */
 export function useRangeDrag(onDrop: (id: string, range: NoteDateRange, copy: boolean) => void, canCopy = false) {
-  const [drag, setDrag] = useState<RangeDrag | null>(null);
-  const cleanup = useRef<(() => void) | null>(null);
-  const suppressClickUntil = useRef(0);
-  useEffect(() => () => cleanup.current?.(), []);
-
-  function start(event: ReactPointerEvent, note: DatedNote, mode: DragMode) {
-    if (event.button !== 0 || !event.isPrimary) return;
-    event.stopPropagation();
-    const from = dayAt(event.clientX, event.clientY);
-    if (!from) return;
-    cleanup.current?.();
-    const { pointerId, pointerType, clientX: startX, clientY: startY } = event;
-    let active: RangeDrag | null = null;
-    let altKey = event.altKey;
-    const isCopy = () => canCopy && mode === "move" && altKey;
-    const activate = () => {
-      active = { note, mode, from, over: from, copy: isCopy() };
-      setDrag(active);
-    };
-    const syncCopy = () => {
-      if (active && active.copy !== isCopy()) {
-        active = { ...active, copy: isCopy() };
-        setDrag(active);
+  const { drag: raw, start: startRaw, overlayRef, isDragClick } = usePointerDrag<RangeDragItem, string>({
+    trackAltKey: canCopy,
+    resolveTarget: (point) => dayAt(point.x, point.y),
+    positionOverlay: (point, _origin, item) => {
+      const vw = typeof window === "undefined" ? 1280 : window.innerWidth;
+      const vh = typeof window === "undefined" ? 800 : window.innerHeight;
+      if (item.mode !== "move") {
+        return clampOverlayPoint(point.x + 12, point.y - 34, 176, 30, vw, vh);
       }
-    };
-    const timer = pointerType === "mouse" ? undefined : window.setTimeout(activate, LONG_PRESS_MS);
-
-    const finish = (commit: boolean) => {
-      cleanup.current?.();
-      if (!active) return;
-      // The click that follows a drag must not open the Note.
-      suppressClickUntil.current = Date.now() + 400;
-      setDrag(null);
-      if (!commit) return;
-      const next = rescheduleRange(note, mode, active.from, active.over);
-      if (active.copy || next.date !== note.date || (next.end_date ?? next.date) !== note.endDate) onDrop(note.id, next, active.copy);
-    };
-    const onMove = (e: PointerEvent) => {
-      if (e.pointerId !== pointerId) return;
-      altKey = e.altKey;
-      syncCopy();
-      if (!active) {
-        if (Math.hypot(e.clientX - startX, e.clientY - startY) < MOVE_SLOP_PX) return;
-        // Touch moved before the long press: it is a scroll, not a drag.
-        if (pointerType !== "mouse") return finish(false);
-        activate();
+      // Anchor near the cursor's left edge so the floating card aligns with the cursor-targeted start cell.
+      return clampOverlayPoint(point.x - 18, point.y - 18, 220, 44, vw, vh);
+    },
+    cursor: (state) => {
+      if (state.item.mode !== "move") return "ew-resize";
+      if (!state.target) return "not-allowed";
+      return canCopy && state.altKey ? "copy" : "grabbing";
+    },
+    onDrop: (state) => {
+      if (!state.target) return;
+      const { note, mode, from } = state.item;
+      const copy = canCopy && mode === "move" && state.altKey;
+      const next = rescheduleRange(note, mode, from, state.target);
+      if (copy || next.date !== note.date || (next.end_date ?? next.date) !== note.endDate) {
+        onDrop(note.id, next, copy);
       }
-      const over = dayAt(e.clientX, e.clientY);
-      if (active && over && over !== active.over) {
-        active = { ...active, over };
-        setDrag(active);
-      }
-    };
-    const onUp = (e: PointerEvent) => { if (e.pointerId === pointerId) finish(true); };
-    const onCancel = (e: PointerEvent) => { if (e.pointerId === pointerId) finish(false); };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") return finish(false);
-      altKey = e.altKey;
-      syncCopy();
-    };
-    // Pills set `touch-action: none` so the browser never pans away an active touch drag.
-    const onContextMenu = (e: Event) => { if (active) e.preventDefault(); };
+    },
+  });
 
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onCancel);
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("keyup", onKey);
-    window.addEventListener("contextmenu", onContextMenu);
-    cleanup.current = () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onCancel);
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("keyup", onKey);
-      window.removeEventListener("contextmenu", onContextMenu);
-      cleanup.current = null;
-    };
-  }
+  const start = useCallback((event: ReactPointerEvent, note: DatedNote, mode: DragMode) => {
+    const pointerDay = dayAt(event.clientX, event.clientY);
+    if (!pointerDay) return;
+    // Moves anchor the range's start date to the hovered cell rather than preserving an offset inside the span width.
+    const from = mode === "move" ? note.date : pointerDay;
+    startRaw(event, { note, mode, from });
+  }, [startRaw]);
+
+  const drag: RangeDrag | null = raw
+    ? (() => {
+        const copy = canCopy && raw.item.mode === "move" && raw.altKey;
+        const preview = raw.target ? rescheduleRange(raw.item.note, raw.item.mode, raw.item.from, raw.target) : null;
+        return {
+          note: raw.item.note,
+          mode: raw.item.mode,
+          from: raw.item.from,
+          over: raw.target,
+          copy,
+          preview,
+          origin: raw.origin,
+        };
+      })()
+    : null;
 
   return {
     drag,
     start,
+    overlayRef,
     /** True when a click is the tail of a drag and should be ignored. */
-    isDragClick: () => Date.now() < suppressClickUntil.current,
+    isDragClick,
   };
 }

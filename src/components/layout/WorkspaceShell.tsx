@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useHydrated } from "@/lib/use-hydrated";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -17,8 +17,13 @@ function subscribeMobile(onChange: () => void) {
 const mobileSnapshot = () => matchMedia("(max-width: 767px)").matches;
 const serverMobileSnapshot = () => false;
 
-export function WorkspaceShell({ children }: { children: ReactNode }) {
-  const [collapsed, setCollapsed] = useState(false);
+/** The server reads this cookie so a refresh draws the sidebar as it was left instead of opening it first. */
+function persistSidebarCookie(collapsed: boolean) {
+  document.cookie = `chibako_sidebar=${collapsed ? "collapsed" : "expanded"}; path=/; max-age=31536000; samesite=lax`;
+}
+
+export function WorkspaceShell({ children, initialCollapsed }: { children: ReactNode; initialCollapsed: boolean }) {
+  const [collapsed, setCollapsed] = useState(initialCollapsed);
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverMobileSnapshot);
   const [mobileOpen, setMobileOpen] = useState(false);
   const hydrated = useHydrated();
@@ -27,6 +32,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     setPreferencesLoaded(true);
     try { setCollapsed(localStorage.getItem("chibako_sidebar") === "collapsed"); } catch {}
   }
+  useEffect(() => { if (preferencesLoaded) persistSidebarCookie(collapsed); }, [preferencesLoaded, collapsed]);
   const pathname = usePathname();
   // Home gives its whole width to the dashboard: the desktop file panel never opens there.
   const onHome = pathname === "/app";

@@ -3,13 +3,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { saveCollection, saveLocalFields } from "../src/features/collections/collections";
 import { createFolder, folderTree } from "../src/features/organization/folders";
 import { createMcpServer } from "../src/mcp/create-server";
 import { getDb } from "../src/lib/db";
-import { enableProject, listProjects } from "../src/features/tasks/projects";
+import { summarizeHome } from "../src/features/home/home-summary";
+import { configureProject, enableProject, listProjects } from "../src/features/tasks/projects";
 import { listTasks } from "../src/features/tasks/tasks";
 import { createNote, deleteNote, getNote, getOutlinks, restoreNote, searchNotes, updateNote } from "../src/lib/notes";
 
@@ -40,7 +42,7 @@ test("remote catalogs are scope-filtered and exclude embedding maintenance", asy
 
   assert.ok(names.includes("list_notes"));
   assert.ok(names.includes("list_tasks"));
-  assert.ok(!names.includes("update_task"));
+  for (const name of ["create_task", "move_task", "update_task"]) assert.ok(!names.includes(name));
   assert.ok(names.includes("get_knowledge_schema"));
   assert.ok(names.includes("embedding_status"));
   assert.ok(!names.includes("create_note"));
@@ -65,7 +67,7 @@ test("purge requires its own scope and local MCP retains embedding indexing", as
   const writeNames = (await writeOnly.client.listTools()).tools.map((tool) => tool.name);
   assert.ok(writeNames.includes("create_note"));
   assert.ok(writeNames.includes("update_task"));
-  assert.ok(!writeNames.includes("list_tasks"));
+  for (const name of ["list_tasks", "get_task", "get_task_overview", "list_projects", "get_project"]) assert.ok(!writeNames.includes(name));
   assert.ok(!writeNames.includes("purge_note"));
   assert.equal((await writeOnly.client.listTools()).tools.find((tool) => tool.name === "delete_note")?.annotations?.destructiveHint, false);
   const created = await writeOnly.client.callTool({ name: "create_note", arguments: { title: "Remote", content: "# Remote" } });
@@ -198,4 +200,85 @@ test("generic MCP note writes reject invalid task statuses without partial chang
     assert.equal(created.isError, true);
     assert.equal(searchNotes("Invalid task").length, 0);
   } finally { await writer.client.close(); await writer.server.close(); }
+});
+
+test("task tools share workflow, field, date and completion rules with Home", async () => {
+  const project = createNote({ title: "Delivery" });
+  enableProject(project.id);
+  const config = configureProject(project.id, {
+    statuses: [{ name: "Queued", group: "todo" }, { name: "Shipped", group: "done" }],
+    fields: [{ name: "points", type: "number" }, { name: "ready", type: "checkbox" }],
+  }, 1);
+  const { client, server } = await connect(["notes:read", "notes:write"], "remote");
+  const call = async (name: string, args: object) => CallToolResultSchema.parse(await client.callTool({ name, arguments: { ...args } }));
+  const project_id = project.id;
+  try {
+    const source = createNote({ title: "Unestimated", properties: { type: "task", points: "unknown" } });
+    const transfer = { id: source.id, expected_revision: source.content_revision, project_id, status: "Queued" };
+    assert.equal((await call("move_task", transfer)).isError, true);
+    assert.equal((await call("move_task", { ...transfer, fields: { points: null } })).isError, undefined);
+    assert.deepEqual(getNote(source.id)?.properties, { type: "task", task_project_id: project_id, status: "Queued" });
+    deleteNote(source.id);
+    assert.equal((await call("list_projects", { limit: 1 })).structuredContent?.more, true);
+    assert.deepEqual((await call("get_project", { id: project_id })).structuredContent, config);
+    const created = await call("create_task", { title: "Package", project_id, date: "2026-12-10", end_date: "2026-12-12",
+      priority: "High", fields: { points: 1, ready: true } });
+    assert.ok(created.structuredContent);
+    const { id, content_revision } = created.structuredContent;
+    assert.equal(typeof id, "string");
+    const original = getNote(String(id))!;
+    assert.equal(original.properties.status, "Queued");
+    const patch = { id, expected_revision: content_revision };
+    for (const change of [{ date: "2026-02-30" }, { end_date: "2026-12-01" }, { fields: { points: "bad" } },
+      { fields: { type: "note" } }, { priority: "invalid" }, {}]) {
+      assert.equal((await call("update_task", { ...patch, ...change })).isError, true);
+    }
+    const move = { ...patch, project_id: null };
+    assert.match(JSON.stringify((await call("move_task", move)).content), /Not started/);
+    assert.deepEqual(getNote(original.id), original);
+    const today = "2026-12-19";
+    const fixtures = [original, ...["2026-12-19", "2026-12-25", "2026-12-26", undefined].map((date, i) =>
+      createNote({ title: "Delivery " + i, properties: { type: "task", task_project_id: project_id, ...(date && { date }) } }))];
+    const home = summarizeHome(fixtures, today, { projects: [config], statusOptions: [], bookmarks: [], memoryFolder: null, bookkeepingIds: [] });
+    assert.deepEqual((await call("get_task_overview", { project_id, today })).structuredContent, {
+      total: 5, completed: 0, unfinished: home.openTasks, overdue: home.overdue.length, due_today: home.dueToday, upcoming: home.upcoming.length,
+    });
+    const filters = { project_id, priority: "High", status: "Queued", status_group: "todo", completed: false,
+      from: "2026-12-12", to: "2026-12-13", fields: { points: 1, ready: true } };
+    const tasks = async (args: object) => (await call("list_tasks", args)).structuredContent?.tasks;
+    assert.deepEqual(await tasks(filters), [{ id, folder: "Tasks", title: "Package", status: "Queued", status_group: "todo",
+      content_revision, project_id, date: "2026-12-10", end_date: "2026-12-12", priority: "High" }]);
+    assert.deepEqual(await tasks({ ...filters, fields: { ready: 1 } }), []);
+    assert.deepEqual(await tasks({ ...filters, from: "2026-12-13" }), []);
+    assert.equal((await call("list_tasks", { from: today, to: "2026-12-12" })).isError, true);
+    const done = await call("update_task", { ...patch, status: "Shipped", fields: { points: 2 } });
+    assert.equal(done.isError, undefined);
+    assert.equal((await call("get_task_overview", { project_id, today, completed: true })).structuredContent?.total, 1);
+    assert.deepEqual(await tasks({ project_id, status: "Done" }), []);
+    assert.equal((await call("get_task", { id })).structuredContent?.status_group, "done");
+    const moved = await call("move_task", { ...move, expected_revision: done.structuredContent?.content_revision, status: "Done" });
+    assert.equal(moved.isError, undefined);
+    const saved = getNote(original.id)!;
+    assert.equal(saved.folder, "Tasks");
+    assert.deepEqual(saved.properties, { type: "task", status: "Done", points: 2, ready: true, priority: "High", date: "2026-12-10", end_date: "2026-12-12" });
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("legacy Inbox status groups agree with completed filters and task details", async () => {
+  const note = createNote({ title: "Legacy Inbox", properties: { type: "task", status: "done" } });
+  const { client, server } = await connect(null, "local");
+  try {
+    const result = await client.callTool({ name: "list_tasks", arguments: { project_id: null, status_group: "done", status: "done" } });
+    assert.deepEqual(result.structuredContent, { more: false, tasks: [{
+      id: note.id, title: note.title, folder: "", status: "done", project_id: null, content_revision: 1, status_group: "done",
+    }] });
+    const task = await client.callTool({ name: "get_task", arguments: { id: note.id } });
+    assert.equal(CallToolResultSchema.parse(task).structuredContent?.status_group, "done");
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });

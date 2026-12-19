@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { getDb } from "../src/lib/db";
 import { createNote, updateNote } from "../src/lib/notes";
 import { configureProject, enableProject } from "../src/features/tasks/projects";
-import { countTaskColumns, queryDatedNotes, queryTasks, type TaskQuery } from "../src/features/tasks/tasks";
+import { countTaskColumns, queryDatedNotes, queryTasks, taskFolders, type TaskQuery } from "../src/features/tasks/tasks";
 
 const vault = mkdtempSync(join(tmpdir(), "chibako-task-query-"));
 process.env.CHIBAKO_DATA_DIR = vault;
@@ -54,6 +54,12 @@ test("task views filter, sort, page and count in SQLite", () => {
   assert.deepEqual(titles({ view: "all", status: ["Done"] }), ["a ship", "d inbox"]);
   assert.deepEqual(titles({ view: "all", project: release.id, status: ["shipped"] }), ["a ship"]);
   assert.deepEqual(titles({ view: "all", project: release.id, status: ["Done"] }), []);
+
+  createNote({ title: "Stray", folder: "Empty of tasks" });
+  task("g nested", { task_project_id: other.id, status: "Done" }, "Clients/Acme/Tasks");
+  assert.deepEqual(taskFolders({ view: "all", folder: "Work" }), ["Clients", "Clients/Acme", "Clients/Acme/Tasks", "Work", "Workshop"]);
+  assert.deepEqual(taskFolders({ view: "inbox" }), ["Work"]);
+  getDb().prepare("DELETE FROM notes WHERE title IN ('Stray', 'g nested')").run();
 
   const pages = [0, 2, 4].flatMap((offset) => titles({ view: "notes", sort: "updated", limit: 2, offset }));
   assert.deepEqual(new Set(pages).size, pages.length);

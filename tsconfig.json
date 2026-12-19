@@ -44,7 +44,9 @@
     ".next/test-builds/compact-money/types/**/*.ts",
     ".next/test-builds/compact-money/dev/types/**/*.ts",
     ".next/iso-build/types/**/*.ts",
-    ".next/iso-build/dev/types/**/*.ts"
+    ".next/iso-build/dev/types/**/*.ts",
+    ".next/test-builds/soei-probe/types/**/*.ts",
+    ".next/test-builds/soei-probe/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

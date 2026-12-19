@@ -20,17 +20,19 @@ function SelectValue({ ...props }: SelectPrimitive.Value.Props) {
 function SelectTrigger({
   className,
   size = "default",
+  icon = <IconChevronDown />,
   children,
   ...props
 }: SelectPrimitive.Trigger.Props & {
   size?: "sm" | "default"
+  icon?: React.ReactNode
 }) {
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex w-fit items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none transition-[color,box-shadow] data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:bg-input/30 dark:hover:bg-input/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "flex w-fit items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:bg-input/30 dark:hover:bg-input/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -40,7 +42,7 @@ function SelectTrigger({
         data-slot="select-icon"
         className="pointer-events-none shrink-0 opacity-50 [&_svg:not([class*='size-'])]:size-4"
       >
-        <IconChevronDown />
+        {icon}
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )
@@ -53,11 +55,12 @@ function SelectContent({
   sideOffset = 4,
   align = "start",
   alignOffset = 0,
+  alignItemWithTrigger,
   ...props
 }: SelectPrimitive.Popup.Props &
   Pick<
     SelectPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
+    "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger"
   >) {
   return (
     <SelectPrimitive.Portal>
@@ -67,6 +70,7 @@ function SelectContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        alignItemWithTrigger={alignItemWithTrigger}
       >
         <SelectPrimitive.Popup
           data-slot="select-content"

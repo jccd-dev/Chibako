@@ -326,6 +326,28 @@ stdio access; an empty or invalid configured key grants no access.
 Do not copy a VPS or Docker filesystem path into a client running on your
 laptop—the path is local to the machine that starts Node.
 
+### Project tasks over MCP
+
+With `notes:read`, use `list_projects` and `get_project` to find a task page,
+its status choices and typed fields. Both `list_projects` and `list_tasks` take
+`limit` (default 50, maximum 100) and `offset`. Continue while `more` is true.
+Use `get_task` for current properties and `read_note` for Markdown with the same ID.
+
+`list_tasks` and `get_task_overview` accept `project_id` (omit for all, null for
+Inbox), exact `status`, `status_group` (todo, doing, done), `completed`, `priority`,
+`fields` (exact key/value matches) and inclusive `from` / `to` date overlap.
+Pass your local `today` as YYYY-MM-DD to the overview. It counts unfinished
+tasks ending before today, covering today and starting in the next six days.
+Ordinary dated notes are excluded.
+
+With `notes:write`, `create_task` needs only a title. It defaults to the Tasks
+folder and the first workflow status. Use `update_task` for status, priority,
+date, end_date and project fields. Set a date, priority or field value to null to clear it.
+`move_task` changes project membership without moving the note's folder.
+Supply a compatible status or clear a conflicting field with `fields: {"size": null}`. Both edits require
+`id` and the current `content_revision` as `expected_revision`. On conflict,
+read the task again before retrying.
+
 ### REST
 
 ```bash

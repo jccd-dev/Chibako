@@ -136,7 +136,7 @@ test("dragging a multi-selected file moves all selected files", async ({ page })
     if (request.url().endsWith("/api/notes/batch")) batchRequests.push(request.postData() ?? "");
   });
 
-  const source = row(titles[0]).locator("xpath=ancestor::div[@draggable='true'][1]");
+  const source = row(titles[0]).locator("xpath=ancestor::div[@data-drag-item='true'][1]");
   await source.dragTo(root.getByRole("button", { name: folder, exact: true }));
 
   await expect.poll(async () => {
@@ -161,7 +161,7 @@ test("a conflicting multi-Note drag leaves the entire selection unchanged", asyn
   for (const title of titles) await root.getByRole("link", { name: title, exact: true }).click({ modifiers: ["Meta"] });
   const result = page.waitForResponse(response => response.url().endsWith("/api/notes/batch"));
   await root.getByRole("link", { name: titles[0], exact: true })
-    .locator("xpath=ancestor::div[@draggable='true'][1]")
+    .locator("xpath=ancestor::div[@data-drag-item='true'][1]")
     .dragTo(root.getByRole("button", { name: folder, exact: true }));
   expect((await result).status()).toBe(409);
   for (const id of ids) {
@@ -431,4 +431,39 @@ test("Focus folder shows only that folder's subtree", async ({ page }) => {
   await sidebar.getByRole("textbox", { name: "Filter files" }).fill(`folder:"${guides.toLowerCase()}"`);
   await expect(root.getByRole("link", { name: `Guide note ${stamp}`, exact: true })).toBeVisible();
   await expect(root.getByRole("link", { name: `Outside ${stamp}`, exact: true })).toHaveCount(0);
+});
+
+test("a closed sidebar and Note details panel stay closed through a refresh, without flashing open", async ({ page }) => {
+  await authenticate(page);
+  const { note } = await (await page.request.post("/api/notes", { data: { title: `Panels ${Date.now()}` } })).json();
+  // Records the widest the sidebar gets and whether the details panel ever shows, from the first paint on.
+  await page.addInitScript(() => {
+    const seen = { sidebar: 0, details: false };
+    Object.assign(window, { panelsSeen: seen });
+    const sample = () => {
+      seen.sidebar = Math.max(seen.sidebar, document.querySelector("#file-sidebar")?.getBoundingClientRect().width ?? 0);
+      seen.details ||= Boolean(document.querySelector('aside[aria-label="Note details"]'));
+      requestAnimationFrame(sample);
+    };
+    sample();
+  });
+  const seen = () => page.evaluate(() => (window as unknown as { panelsSeen: { sidebar: number; details: boolean } }).panelsSeen);
+  const details = page.getByRole("complementary", { name: "Note details" });
+  await page.goto(`/app/note/${note.id}`);
+  await expect(details).toBeVisible();
+  await page.getByRole("button", { name: "Hide left sidebar" }).click();
+  await page.getByRole("button", { name: /note details/i }).click();
+  await expect(details).toHaveCount(0);
+
+  await page.reload();
+  // The toggles answer only once the page is live, so reopening proves the saved state was already applied.
+  await expect(page.getByRole("button", { name: "Show left sidebar" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(await seen()).toEqual({ sidebar: 44, details: false });
+  await page.getByRole("button", { name: "Show left sidebar" }).click();
+  await page.getByRole("button", { name: /note details/i }).click();
+  await expect(details).toBeVisible();
+  await page.reload();
+  await expect(details).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hide left sidebar" })).toBeVisible();
 });

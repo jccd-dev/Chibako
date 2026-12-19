@@ -30,6 +30,7 @@ test("Tasks table lists only tasks, resets filters and edits in the drawer", asy
   for (const data of [
     { title: `Api task ${suffix}`, folder: "Work", properties: { type: "task", status: "In progress", priority: "High" } },
     { title: `Plain ${suffix}`, folder: "Work", properties: { type: "guide", status: "Not started", priority: "Low" } },
+    { title: `Elsewhere ${suffix}`, folder: "No tasks here" },
   ]) {
     expect((await page.request.post("/api/notes", { data })).ok()).toBeTruthy();
   }
@@ -71,6 +72,8 @@ test("Tasks table lists only tasks, resets filters and edits in the drawer", asy
   await page.goto("/app/tasks?type=all");
   await expect(table.getByText(`Plain ${suffix}`)).toHaveCount(0);
   await page.getByLabel("Filter by folder").click();
+  await expect(page.getByRole("option", { name: "Work", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "No tasks here" })).toHaveCount(0);
   await page.getByLabel("Search folders").fill("wor");
   await page.getByRole("option", { name: "Work", exact: true }).click();
   await expect(page).toHaveURL("/app/tasks?folder=Work");
@@ -93,7 +96,21 @@ test("Tasks table lists only tasks, resets filters and edits in the drawer", asy
   await expect(table.getByText(`Plain ${suffix}`)).toHaveCount(0);
   await statusChips.getByRole("button", { name: "In progress" }).click();
   await expect(table.getByText(`Api task ${suffix}`)).toHaveCount(0);
-  await expect(page.getByText("No Notes match these filters")).toBeVisible();
+  await expect(page.getByText("No tasks match these filters")).toBeVisible();
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await expect(statusChips).toHaveCount(0);
+  await expect(priorityChips).toHaveCount(0);
+  const card = page.getByRole("article").filter({ hasText: `Api task ${suffix}` });
+  await expect(card).toContainText("In progress");
+  await expect(card).not.toContainText("Work");
+  await page.getByRole("button", { name: "Properties", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Priority" }).click();
+  await expect(card).not.toContainText("High");
+  await page.reload();
+  await expect(card).toContainText("In progress");
+  await expect(card).not.toContainText("High");
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await expect(page.getByText("No tasks match these filters")).toBeVisible();
   await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await expect(page).toHaveURL("/app/tasks");
   await expect(page.getByLabel("Filter by folder")).toContainText("All folders");
@@ -295,7 +312,10 @@ test("the Tasks board and table share project results, prompt for grouped moves 
   })).ok()).toBeTruthy();
   await post({ title: `Not mine ${suffix}`, properties: { type: "task", status: "Not started", task_project_id: elsewhere.id } });
   for (let i = 0; i < 21; i += 1) {
-    await post({ title: `Bulk ${suffix} ${String(i).padStart(2, "0")}`, properties: { type: "task", status: "Planned", task_project_id: project.id } });
+    await post({
+      title: `Bulk ${suffix} ${String(i).padStart(2, "0")}`,
+      properties: { type: "task", status: "Planned", task_project_id: project.id, ...(i === 0 && { priority: "High", date: "2030-01-15" }) },
+    });
   }
 
   await page.goto(`/app/tasks?project=${project.id}&layout=board`);
@@ -304,6 +324,9 @@ test("the Tasks board and table share project results, prompt for grouped moves 
   const shipped = board.getByRole("region", { name: "Shipped column" });
   await expect(planned.getByRole("article")).toHaveCount(20);
   await expect(planned.getByLabel("21 items")).toBeVisible();
+  await expect(planned.getByRole("article").first()).toContainText("2030");
+  await expect(planned.getByRole("article").first()).toContainText("High");
+  expect(await shipped.evaluate((el) => el.clientHeight)).toBeLessThan(await planned.evaluate((el) => el.clientHeight));
   await planned.getByRole("button", { name: "Load more" }).click();
   await expect(planned.getByRole("article")).toHaveCount(21);
   await expect(board).not.toContainText(`Not mine ${suffix}`);
@@ -319,13 +342,43 @@ test("the Tasks board and table share project results, prompt for grouped moves 
   await expect(shipped).toContainText(`Aa card ${suffix}`);
 
   const card = shipped.getByRole("article").filter({ hasText: `Aa card ${suffix}` });
-  await card.getByLabel(`Status of Aa card ${suffix}`).click();
-  await page.getByRole("option", { name: "Planned", exact: true }).click();
+  // Kanban cards stay clean with zero dropdowns or form elements; drag or use the drawer/keyboard to move them.
+  await expect(card.locator('select, input, textarea, [role="combobox"]')).toHaveCount(0);
+  expect(await card.evaluate((el) => el.clientHeight)).toBe(
+    await planned.getByRole("article").first().evaluate((el) => el.clientHeight),
+  );
+  await expect(shipped.getByRole("button", { name: "Add task" })).toHaveCount(0);
+  await expect(board.getByRole("button", { name: /^Add task to / })).toHaveCount(3);
+  await card.dragTo(planned);
   await expect(planned.getByRole("article").filter({ hasText: `Aa card ${suffix}` })).toBeVisible();
   await expect(shipped.getByRole("article")).toHaveCount(0);
 
+  // Reordering board columns persists across refreshes.
+  const reorderShipped = board.getByRole("button", { name: "Reorder Shipped column" });
+  await reorderShipped.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => board.locator("section[data-board-column-label]").evaluateAll((els) => els.map((el) => el.getAttribute("data-board-column-label"))))
+    .toEqual(["Shipped", "Planned", "Live"]);
+  await page.reload();
+  await expect(page.getByTestId("tasks-board")).toBeVisible();
+  await expect.poll(async () => page.getByTestId("tasks-board").locator("section[data-board-column-label]").evaluateAll((els) => els.map((el) => el.getAttribute("data-board-column-label"))))
+    .toEqual(["Shipped", "Planned", "Live"]);
+  // Restore Planned first so subsequent checks match expected positions.
+  await page.getByTestId("tasks-board").getByRole("button", { name: "Reorder Shipped column" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => page.getByTestId("tasks-board").locator("section[data-board-column-label]").evaluateAll((els) => els.map((el) => el.getAttribute("data-board-column-label"))))
+    .toEqual(["Planned", "Shipped", "Live"]);
+
   await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Table" }).click();
   await expect(page).toHaveURL(`/app/tasks?project=${project.id}`);
+  // Grouped table mode persists across refreshes.
+  await page.getByRole("button", { name: "Group by status" }).click();
+  await expect(page).toHaveURL(`/app/tasks?project=${project.id}&grouped=1`);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Group by status" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Group by status" }).click();
+  await expect(page).toHaveURL(`/app/tasks?project=${project.id}`);
+
   const row = page.getByTestId("tasks-table").getByRole("row").filter({ hasText: `Aa card ${suffix}` });
   await row.getByLabel(`Status of Aa card ${suffix}`).click();
   await page.getByRole("option", { name: "Live", exact: true }).click();
@@ -334,8 +387,17 @@ test("the Tasks board and table share project results, prompt for grouped moves 
   await expect(page.getByTestId("tasks-table").getByRole("row").filter({ hasText: `Aa card ${suffix}` })).toContainText("Live");
   const tasks = await (await page.request.get(`/api/tasks?project=${project.id}&status=Live`)).json();
   expect(tasks.tasks.map((t: { title: string }) => t.title)).toEqual([`Aa card ${suffix}`]);
+
+  // Embedded Project tasks note retains Board layout across refreshes.
   await page.goto(`/app/note/${project.id}`);
-  await expect(page.getByRole("region", { name: "Project tasks" }).getByRole("row").filter({ hasText: `Aa card ${suffix}` })).toContainText("Live");
+  const projectRegion = page.getByRole("region", { name: "Project tasks" });
+  await expect(projectRegion.getByRole("row").filter({ hasText: `Aa card ${suffix}` })).toContainText("Live");
+  await projectRegion.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Board" }).click();
+  await expect(projectRegion.getByTestId("tasks-board")).toBeVisible();
+  const leftEdge = await projectRegion.evaluate((el) => el.getBoundingClientRect().left);
+  expect(await projectRegion.locator("[data-board-column-key]").first().evaluate((el) => el.getBoundingClientRect().left)).toBeCloseTo(leftEdge, 0);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Project tasks" }).getByTestId("tasks-board")).toBeVisible();
 
   // In All tasks the board groups statuses; Done has two statuses in this project, so a move asks which one.
   await page.goto("/app/tasks?layout=board");
@@ -364,8 +426,10 @@ test("the Tasks board and table share project results, prompt for grouped moves 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/app/tasks?project=${project.id}&layout=board`);
   const mobileCard = page.getByRole("region", { name: "Planned column" }).getByRole("article").filter({ hasText: `Bulk ${suffix} 02` });
-  await mobileCard.getByLabel(`Status of Bulk ${suffix} 02`).click();
-  await page.getByRole("option", { name: "Live", exact: true }).click();
+  await mobileCard.getByRole("button", { name: `Bulk ${suffix} 02` }).click();
+  await chooseTaskOption(page, "Task status", "Live");
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("Saved");
+  await page.keyboard.press("Escape");
   await page.getByRole("region", { name: "Live column" }).scrollIntoViewIfNeeded();
   await expect(page.getByRole("region", { name: "Live column" })).toContainText(`Bulk ${suffix} 02`);
 });
@@ -409,12 +473,137 @@ test("a folder's task page is its one task database and new tasks default to Tas
   expect(await openTaskPage()).toBe(taskPageId);
 
   await page.goto(`/app/tasks?project=${taskPageId}`);
-  await expect(page.getByRole("navigation", { name: "Task views" }).getByRole("link", { name: `${folder} - Tasks`, exact: true }))
-    .toHaveAttribute("aria-current", "page");
+  // Projects live in one dropdown: the tabs stay fixed and a project hides the folder filter.
+  const tabs = page.getByRole("navigation", { name: "Task views" }).getByRole("link");
+  await expect(tabs).toHaveText(["All tasks", "Inbox"]);
+  const projectFilter = page.getByLabel("Filter by project");
+  await expect(projectFilter).toHaveText(`${folder} - Tasks`);
+  await expect(page.getByLabel("Filter by folder")).toHaveCount(0);
+  await projectFilter.click();
+  await page.getByRole("option", { name: "All projects", exact: true }).click();
+  await expect(page).toHaveURL("/app/tasks");
+  await expect(page.getByLabel("Filter by folder")).toBeVisible();
+  const heights = await Promise.all([
+    page.getByRole("group", { name: "Layout" }), projectFilter, page.getByLabel("Filter by folder"),
+    page.getByRole("button", { name: "Group by status" }), page.getByRole("button", { name: "New task" }),
+  ].map(async (control) => (await control.boundingBox())!.height));
+  expect(new Set(heights).size).toBe(1);
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  expect((await page.getByRole("button", { name: "Properties", exact: true }).boundingBox())!.height).toBe(heights[0]);
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await projectFilter.click();
+  const trigger = (await projectFilter.boundingBox())!;
+  await expect.poll(async () => (await page.getByRole("listbox").boundingBox())!.y).toBeGreaterThanOrEqual(trigger.y + trigger.height);
+  await page.getByRole("option", { name: `${folder} - Tasks`, exact: true }).click();
+  await expect(page).toHaveURL(`/app/tasks?project=${taskPageId}`);
+  await expect(page.getByTestId("tasks-table")).toContainText(`Page task ${suffix}`);
+  // A leftover folder cannot narrow a project unseen, and Inbox tasks have no project to pick.
+  await page.goto(`/app/tasks?project=${taskPageId}&folder=Nowhere`);
+  await expect(page.getByTestId("tasks-table")).toContainText(`Page task ${suffix}`);
+  await page.goto("/app/tasks?view=inbox");
+  await expect(page.getByLabel("Filter by folder")).toBeVisible();
+  await expect(projectFilter).toHaveCount(0);
+  await page.goto("/app/tasks?view=notes");
+  await expect(tabs.first()).toHaveAttribute("aria-current", "page");
 
   await page.goto(`/app/note/${brief.id}`);
   await expect(page.getByRole("button", { name: "Note actions" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add task" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Project tasks" })).toHaveCount(0);
   expect((await (await page.request.get(`/api/notes/${brief.id}`)).json()).note.content).toBe(brief.content);
+});
+
+test("dragging across from a lower card reaches a short lane without targeting Add task", async ({ page }) => {
+  await authenticate(page);
+  const folder = `Board drag ${Date.now()}`;
+  for (const title of ["Book launch photographer", "Check print proofs", "Schedule the launch announcement"]) {
+    const response = await page.request.post("/api/notes", {
+      data: { title, folder, properties: { type: "task", status: "Not started", priority: "Medium", date: "2020-04-20" } },
+    });
+    expect(response.ok()).toBeTruthy();
+  }
+  await page.goto(`/app/tasks?folder=${encodeURIComponent(folder)}&layout=board`);
+  const board = page.getByTestId("tasks-board");
+  const source = board.getByRole("article").filter({ hasText: "Schedule the launch announcement" });
+  const target = board.getByRole("region", { name: "In progress column" });
+  await expect(source).toBeVisible();
+  await expect(target).toContainText("Nothing here.");
+  const date = source.getByText("Overdue:").locator("..");
+  await expect(date).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(date).toHaveCSS("padding-left", "0px");
+  await expect(date).toHaveCSS("color", await date.locator("..").evaluate((el) => getComputedStyle(el).color));
+  const from = (await source.boundingBox())!;
+  const to = (await target.boundingBox())!;
+  const y = from.y + from.height / 2;
+  const x = to.x + to.width / 2;
+  await page.mouse.move(from.x + from.width / 2, y);
+  await page.mouse.down();
+  const add = (await board.getByRole("button", { name: "Add task to In progress" }).boundingBox())!;
+  await page.mouse.move(x, add.y + add.height / 2, { steps: 12 });
+  await expect(target).not.toHaveAttribute("data-drop-target", "true");
+  await page.mouse.move(x, y, { steps: 6 });
+  await expect(target).toHaveAttribute("data-drop-target", "true");
+  await expect(target.getByText(/^Drop in /)).toHaveCount(0);
+  await expect(page.getByText("Move to In progress", { exact: true })).toHaveCount(0);
+  await expect(board.locator('div[data-board-column-key="doing"]')).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const saved = page.waitForResponse((response) => response.request().method() === "PATCH" && response.url().includes("/api/notes/"));
+  await page.mouse.up();
+  expect((await saved).ok()).toBeTruthy();
+  await page.reload();
+  await expect(target).toContainText("Schedule the launch announcement");
+
+  // The table shows the same plain date on one line, ranges included.
+  const range = await page.request.post("/api/notes", {
+    data: { title: "Ranged task", folder, properties: { type: "task", status: "Not started", date: "2020-12-10", end_date: "2020-12-26" } },
+  });
+  expect(range.ok()).toBeTruthy();
+  await page.setViewportSize({ width: 695, height: 912 });
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  const rangeDate = page.getByRole("row").filter({ hasText: "Ranged task" }).getByText("Overdue:").locator("..");
+  await expect(rangeDate).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(rangeDate).toHaveCSS("padding-left", "0px");
+  expect((await rangeDate.boundingBox())!.height).toBeLessThan(24);
+  expect(await rangeDate.locator("span").last().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("every way back to All tasks clears a folder picked since the page loaded, on the board too", async ({ page }) => {
+  await authenticate(page);
+  const folder = `Tab reset ${Date.now()}`;
+  expect((await page.request.post("/api/notes", { data: { title: `In ${folder}`, folder, properties: { type: "task", status: "Not started" } } })).ok()).toBeTruthy();
+  await page.goto("/app/tasks");
+  const filter = page.getByLabel("Filter by folder");
+  const pick = async () => {
+    await filter.click();
+    await page.getByRole("option", { name: folder, exact: true }).click();
+    await expect(filter).toHaveText(folder);
+  };
+  for (let i = 0; i < 2; i += 1) {
+    await pick();
+    await page.getByRole("navigation", { name: "Task views" }).getByRole("link", { name: "All tasks" }).click();
+    await expect(filter).toHaveText("All folders");
+    await expect(page).toHaveURL("/app/tasks");
+  }
+  // The sidebar link, then the phone dock and its menu.
+  const tasksLink = page.getByRole("link", { name: "Tasks", exact: true });
+  for (const width of [1280, 1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await pick();
+    await tasksLink.click();
+    await expect(filter).toHaveText("All folders");
+    await expect(page).toHaveURL("/app/tasks");
+  }
+  await pick();
+  await page.getByRole("button", { name: "All navigation" }).click();
+  await page.getByRole("dialog", { name: "All navigation" }).getByRole("link", { name: "Tasks" }).click();
+  await expect(filter).toHaveText("All folders");
+  await expect(page.getByRole("dialog", { name: "All navigation" })).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("navigation", { name: "Task views" }).getByRole("link", { name: "Inbox" }).click();
+  await expect(page).toHaveURL("/app/tasks?view=inbox");
+  await tasksLink.click();
+  await expect(page).toHaveURL("/app/tasks");
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await pick();
+  await page.getByRole("button", { name: "Clear folder" }).click();
+  await expect(filter).toHaveText("All folders");
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -21,6 +21,9 @@ import type { NoteBatchInput } from "@/features/organization/note-batch";
 import type { Bookmark } from "@/lib/bookmarks";
 import { ADD_TRANSACTION_EVENT, financeTabs, financeTabLabel, isFinanceTab, type FinanceTab } from "@/features/finance/finance-tabs";
 import { cn } from "@/lib/utils";
+import { DragOverlay } from "@/components/dnd/DragOverlay";
+import { clampOverlayPoint } from "@/components/dnd/drag-math";
+import { usePointerDrag } from "@/components/dnd/use-pointer-drag";
 import { IconBookmark, IconBot, IconChevron, IconFile, IconFolder, IconGraph, IconHome, IconPlus, IconSearch, IconTrash, IconX } from "@/components/icons";
 import { SettingsUpdateLink } from "@/features/updates/components/SettingsUpdateLink";
 import { UpdateRailButton } from "@/features/updates/components/UpdateRailButton";
@@ -30,6 +33,7 @@ import { NoteLink } from "@/components/NoteLink";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { railItemClass } from "@/components/layout/rail-item";
+import { resetOpenTasks } from "@/components/layout/MobileNav";
 import { Input } from "@/components/ui/input";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -72,8 +76,6 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [bookmarkDialog, setBookmarkDialog] = useState<{ noteId: string; group: string } | null>(null);
   const [bmNewGroup, setBmNewGroup] = useState("");
-  const [dragBookmarkId, setDragBookmarkId] = useState<string | null>(null);
-  const [dropBookmarkId, setDropBookmarkId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [fileView, setFileView] = useState<"files" | "trash">("files");
   const [filter, setFilter] = useState("");
@@ -85,8 +87,6 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [dragging, setDragging] = useState<Item | null>(null);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [purgeTarget, setPurgeTarget] = useState<NoteSummary | null>(null);
   const [deleteFolderTarget, setDeleteFolderTarget] = useState<Item | null>(null);
   const [deleteNoteTarget, setDeleteNoteTarget] = useState<Item | null>(null);
@@ -97,6 +97,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [bulkPurgeOpen, setBulkPurgeOpen] = useState(false);
   const uploadRef = useRef<HTMLInputElement>(null);
+  const navRef = useRef<HTMLElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
 
   useRevealActiveNote(pathname, notes, setExpanded, treeRef);
@@ -257,47 +258,90 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save changes."); }
     finally { setBusy(false); }
   }
-  function validDrop(path: string) {
-    return dragging && !busy && dragging.parent !== path &&
-      (dragging.type !== "folder" || (path !== dragging.id && !path.startsWith(`${dragging.id}/`)));
+  function isValidDrop(item: Item, path: string) {
+    return !busy && item.parent !== path &&
+      (item.type !== "folder" || (path !== item.id && !path.startsWith(`${item.id}/`)));
   }
+
+  const {
+    drag: fileDrag,
+    start: startFileDrag,
+    overlayRef: fileOverlayRef,
+    isDragClick: isFileDragClick,
+  } = usePointerDrag<Item, { path: string; valid: boolean }>({
+    resolveTarget: (point, item) => {
+      for (const el of document.elementsFromPoint(point.x, point.y)) {
+        const zone = el.closest<HTMLElement>("[data-drop-folder]");
+        if (!zone || zone.dataset.dropFolder === undefined) continue;
+        const path = zone.dataset.dropFolder;
+        return { path, valid: isValidDrop(item, path) };
+      }
+      return null;
+    },
+    targetsEqual: (a, b) => a?.path === b?.path && a?.valid === b?.valid,
+    scrollContainers: () => [navRef.current],
+    positionOverlay: (point) => {
+      const vw = typeof window === "undefined" ? 1280 : window.innerWidth;
+      const vh = typeof window === "undefined" ? 800 : window.innerHeight;
+      return clampOverlayPoint(point.x + 12, point.y - 16, 224, 44, vw, vh);
+    },
+    cursor: (state) => (state.target && !state.target.valid ? "not-allowed" : "grabbing"),
+    onDrop: async (state) => {
+      if (!state.target?.valid) return;
+      const item = state.item;
+      const path = state.target.path;
+      setBusy(true);
+      try {
+        const group = item.type === "note" && selected.has(item.id)
+          ? notes.filter(n => selected.has(n.id)).map(n => ({ type: "note" as const, id: n.id, name: n.title, parent: n.folder }))
+          : [item];
+        if (item.type === "note") {
+          await request("/api/notes/batch", "POST", { action: "move", ids: group.map(entry => entry.id), folder: path });
+          if (path) setExpanded(prev => new Set(prev).add(path));
+        } else {
+          await move(item, path);
+        }
+        if (group.length > 1) setSelected(new Set());
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Could not move item.");
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
+
+  const dragging = fileDrag?.item ?? null;
+  const dropTarget = fileDrag?.target?.valid ? fileDrag.target.path : null;
+  const draggedNoteCount = dragging?.type === "note" && selected.has(dragging.id) ? selected.size : 1;
+
+  // Auto-expand collapsed folders when dwelling over them during a file/folder drag.
+  useEffect(() => {
+    const hoverPath = fileDrag?.target?.valid ? fileDrag.target.path : null;
+    if (!hoverPath || expanded.has(hoverPath)) return;
+    const timer = window.setTimeout(() => {
+      setExpanded(prev => {
+        if (prev.has(hoverPath)) return prev;
+        const next = new Set(prev);
+        next.add(hoverPath);
+        return next;
+      });
+    }, 550);
+    return () => window.clearTimeout(timer);
+  }, [fileDrag?.target?.path, fileDrag?.target?.valid, expanded]);
+
   function dropProps(path: string) {
     return {
-      onDragOver(e: DragEvent) {
-        if (!dragging) return;
-        e.stopPropagation();
-        if (!validDrop(path)) { setDropTarget(null); return; }
-        e.preventDefault(); e.dataTransfer.dropEffect = "move"; setDropTarget(path);
-      },
-      onDragLeave(e: DragEvent) {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null);
-      },
-      async onDrop(e: DragEvent) {
-        if (!dragging) return;
-        e.preventDefault(); e.stopPropagation(); setDropTarget(null);
-        if (!validDrop(path)) return;
-        setBusy(true);
-        try {
-          const group = dragging.type === "note" && selected.has(dragging.id)
-            ? notes.filter(n => selected.has(n.id)).map(n => ({ type: "note" as const, id: n.id, name: n.title, parent: n.folder }))
-            : [dragging];
-          if (dragging.type === "note") {
-            await request("/api/notes/batch", "POST", { action: "move", ids: group.map(item => item.id), folder: path });
-            setExpanded(prev => new Set(prev).add(path));
-          } else {
-            await move(dragging, path);
-          }
-          if (group.length > 1) setSelected(new Set());
-        } catch (e) { toast.error(e instanceof Error ? e.message : "Could not move item."); }
-        finally { setBusy(false); setDragging(null); }
-      },
+      "data-drop-folder": path,
+      "data-drop-target": dropTarget === path ? "true" : undefined,
     };
   }
   function dragProps(item: Item) {
     return {
-      draggable: !busy,
-      onDragStart(e: DragEvent) { e.stopPropagation(); e.dataTransfer.setData("text/plain", item.id); e.dataTransfer.effectAllowed = "move"; setDragging(item); },
-      onDragEnd() { setDragging(null); setDropTarget(null); },
+      "data-drag-item": "true",
+      onPointerDown(e: React.PointerEvent) {
+        if (busy) return;
+        startFileDrag(e, item, { ignoreSelector: "[data-no-drag]" });
+      },
     };
   }
   function actions(item: Item) {
@@ -315,7 +359,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
   }
   function menu(item: Item) {
     return <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className="sidebar-row-action" aria-label={`Actions for ${item.name}`} disabled={busy} />}><IconDotsVertical /></DropdownMenuTrigger>
+      <DropdownMenuTrigger render={<Button data-no-drag="true" variant="ghost" size="icon-sm" className="sidebar-row-action" aria-label={`Actions for ${item.name}`} disabled={busy} />}><IconDotsVertical /></DropdownMenuTrigger>
       <DropdownMenuContent align="end">{actions(item)}</DropdownMenuContent>
     </DropdownMenu>;
   }
@@ -383,51 +427,100 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
       setBusy(false);
     }
   }
-  function bookmarkDragProps(b: Bookmark) {
-    return {
-      draggable: true,
-      onDragStart(e: DragEvent) { e.stopPropagation(); e.dataTransfer.effectAllowed = "move"; setDragBookmarkId(b.id); },
-      onDragEnd() { setDragBookmarkId(null); setDropBookmarkId(null); },
-    };
-  }
-  function bookmarkDropProps(b: Bookmark) {
-    return {
-      onDragOver(e: DragEvent) {
-        if (!dragBookmarkId || dragBookmarkId === b.id) return;
-        e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "move"; setDropBookmarkId(b.id);
-      },
-      onDragLeave(e: DragEvent) {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropBookmarkId(null);
-      },
-      async onDrop(e: DragEvent) {
-        e.preventDefault(); e.stopPropagation();
-        const from = dragBookmarkId;
-        setDropBookmarkId(null); setDragBookmarkId(null);
-        if (!from || from === b.id) return;
-        const ordered = orderedBookmarks.map(x => ({ id: x.id, group_name: x.group_name }));
-        const fromIdx = ordered.findIndex(x => x.id === from);
-        const targetIdx = ordered.findIndex(x => x.id === b.id);
-        if (fromIdx === -1 || targetIdx === -1) return;
-        const [moved] = ordered.splice(fromIdx, 1);
-        const target = ordered.find(x => x.id === b.id)!;
-        moved.group_name = target.group_name;
-        ordered.splice(ordered.findIndex(x => x.id === b.id), 0, moved);
-        try {
-          const res = await fetch("/api/bookmarks", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ order: ordered }) });
-          if (!res.ok) throw new Error();
-          void reloadBookmarks();
-        } catch { toast.error("Could not reorder bookmarks."); }
-      },
-    };
-  }
+  const {
+    drag: bookmarkDrag,
+    start: startBookmarkDrag,
+    overlayRef: bookmarkOverlayRef,
+    isDragClick: isBookmarkDragClick,
+  } = usePointerDrag<Bookmark, { id: string; position: "before" | "after" }>({
+    resolveTarget: (point, item) => {
+      for (const el of document.elementsFromPoint(point.x, point.y)) {
+        const row = el.closest<HTMLElement>("[data-bookmark-drop]");
+        const id = row?.dataset.bookmarkDrop;
+        if (!row || !id || id === item.id) continue;
+        const rect = row.getBoundingClientRect();
+        const position = point.y < rect.top + rect.height / 2 ? "before" : "after";
+        return { id, position };
+      }
+      return null;
+    },
+    targetsEqual: (a, b) => a?.id === b?.id && a?.position === b?.position,
+    scrollContainers: () => [navRef.current],
+    positionOverlay: (point) => {
+      const vw = typeof window === "undefined" ? 1280 : window.innerWidth;
+      const vh = typeof window === "undefined" ? 800 : window.innerHeight;
+      return clampOverlayPoint(point.x + 12, point.y - 16, 200, 34, vw, vh);
+    },
+    onDrop: async (state) => {
+      if (!state.target) return;
+      const from = state.item.id;
+      const { id: targetId, position } = state.target;
+      if (from === targetId) return;
+      const ordered = orderedBookmarks.map(x => ({ ...x }));
+      const fromIdx = ordered.findIndex(x => x.id === from);
+      if (fromIdx === -1) return;
+      const [moved] = ordered.splice(fromIdx, 1);
+      const targetIdx = ordered.findIndex(x => x.id === targetId);
+      if (targetIdx === -1) return;
+      moved.group_name = ordered[targetIdx].group_name;
+      const insertIdx = position === "after" ? targetIdx + 1 : targetIdx;
+      ordered.splice(insertIdx, 0, moved);
+      const optimistic = ordered.map((x, idx) => ({ ...x, sort: idx }));
+      setBookmarks(optimistic);
+      try {
+        const res = await fetch("/api/bookmarks", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order: optimistic.map(x => ({ id: x.id, group_name: x.group_name })) }),
+        });
+        if (!res.ok) throw new Error();
+        void reloadBookmarks();
+      } catch {
+        toast.error("Could not reorder bookmarks.");
+        void reloadBookmarks();
+      }
+    },
+  });
+
   function bookmarkRow(b: Bookmark) {
     const title = titleByNoteId.get(b.note_id) ?? "(missing note)";
     const label = b.label || title;
-    return <div key={b.id} className={cn("flex items-center rounded-md", dropBookmarkId === b.id && "bg-accent ring-1 ring-primary")} {...bookmarkDragProps(b)} {...bookmarkDropProps(b)}>
+    const isDragging = bookmarkDrag?.item.id === b.id;
+    const dropPos = bookmarkDrag?.target?.id === b.id ? bookmarkDrag.target.position : null;
+    return <div
+      key={b.id}
+      data-bookmark-drop={b.id}
+      data-dragging={isDragging ? "true" : undefined}
+      onPointerDown={(event) => { if (!busy) startBookmarkDrag(event, b, { ignoreSelector: "[data-no-drag]" }); }}
+      className={cn(
+        "relative flex items-center rounded-md select-none [-webkit-touch-callout:none] transition-opacity duration-100 motion-reduce:transition-none",
+        !busy && "cursor-grab",
+        isDragging && "opacity-35",
+      )}
+    >
+      {dropPos === "before" && (
+        <span
+          aria-hidden="true"
+          data-testid="bookmark-drop-indicator"
+          className="pointer-events-none absolute inset-x-1 -top-px z-20 h-0.5 rounded-full bg-primary before:absolute before:-left-0.5 before:-top-[2px] before:size-1.5 before:rounded-full before:bg-primary"
+        />
+      )}
+      {dropPos === "after" && (
+        <span
+          aria-hidden="true"
+          data-testid="bookmark-drop-indicator"
+          className="pointer-events-none absolute inset-x-1 -bottom-px z-20 h-0.5 rounded-full bg-primary before:absolute before:-left-0.5 before:-top-[2px] before:size-1.5 before:rounded-full before:bg-primary"
+        />
+      )}
       <ContextMenu>
         <ContextMenuTrigger className="flex min-w-0 flex-1">
           <Tip label={title} side="right">
-            <NoteLink noteId={b.note_id} className="tree-item min-w-0 flex-1" draggable={false}>
+            <NoteLink
+              noteId={b.note_id}
+              className="tree-item min-w-0 flex-1"
+              draggable={false}
+              onClick={(event) => { if (isBookmarkDragClick()) event.preventDefault(); }}
+            >
               <IconBookmark size={14} /><span className="truncate">{label}</span>
             </NoteLink>
           </Tip>
@@ -442,13 +535,29 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
   function noteRow(note: NoteSummary) {
     const item: Item = { type: "note", id: note.id, name: note.title, parent: note.folder };
     const picked = selected.has(note.id);
-    return <div key={note.id} data-accented={picked || undefined} className={cn("group/sidebar-row flex items-center rounded-md", picked && "bg-accent ring-1 ring-primary/40")} {...dragProps(item)}>
+    const isDragging = dragging?.type === "note" && (dragging.id === note.id || (selected.has(dragging.id) && picked));
+    return <div
+      key={note.id}
+      data-accented={picked || undefined}
+      data-dragging={isDragging ? "true" : undefined}
+      className={cn(
+        "group/sidebar-row flex items-center rounded-md select-none [-webkit-touch-callout:none] transition-opacity duration-100 motion-reduce:transition-none",
+        picked && "bg-accent ring-1 ring-primary/40",
+        isDragging && "opacity-35",
+      )}
+      {...dragProps(item)}
+    >
       <ContextMenu>
         <ContextMenuTrigger className="flex min-w-0 flex-1">
           <Tip label={note.title} side="right">
             <NoteLink noteId={note.id} aria-current={pathname === `/app/note/${note.id}` ? "page" : undefined}
               className={cn("tree-item min-w-0 flex-1", pathname === `/app/note/${note.id}` && "active")} draggable={false}
-              onClick={e => { setSelectedFolder(null); if (multiSelect(e)) { e.preventDefault(); toggleSelected(note.id); } else clearSelection(); }}>
+              onClick={e => {
+                if (isFileDragClick()) { e.preventDefault(); return; }
+                setSelectedFolder(null);
+                if (multiSelect(e)) { e.preventDefault(); toggleSelected(note.id); }
+                else clearSelection();
+              }}>
               <IconFile size={14} className="shrink-0" /><span className="truncate">{note.title}</span>
             </NoteLink>
           </Tip>
@@ -474,12 +583,26 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
   function folderRow(path: string): React.ReactNode {
     const item: Item = { type: "folder", id: path, name: nameOf(path), parent: parentOf(path) };
     const open = expanded.has(path) || !!filterView?.open.has(path);
+    const isDragging = dragging?.type === "folder" && dragging.id === path;
+    const isDropHere = dropTarget === path;
     return <div key={path}>
-      <div data-accented={(dropTarget === path || selectedFolder === path) || undefined} className={cn("group/sidebar-row flex items-center rounded-md", (dropTarget === path || selectedFolder === path) && "bg-accent", dropTarget === path && "ring-1 ring-primary")} {...dropProps(path)} {...dragProps(item)}>
+      <div
+        data-accented={(isDropHere || selectedFolder === path) || undefined}
+        data-dragging={isDragging ? "true" : undefined}
+        className={cn(
+          "group/sidebar-row flex items-center rounded-md select-none [-webkit-touch-callout:none] transition-[background-color,box-shadow,opacity] duration-100 motion-reduce:transition-none",
+          selectedFolder === path && !isDropHere && "bg-accent",
+          isDropHere && "bg-primary/12 ring-1 ring-inset ring-primary/65",
+          isDragging && "opacity-35",
+        )}
+        {...dropProps(path)}
+        {...dragProps(item)}
+      >
         <ContextMenu>
           <ContextMenuTrigger className="flex min-w-0 flex-1">
             <Tip label={path} side="right">
               <button className="tree-item min-w-0 flex-1" aria-expanded={open} aria-pressed={selectedFolder === path} onClick={() => {
+                if (isFileDragClick()) return;
                 setSelectedFolder(path);
                 clearSelection();
                 setExpanded(prev => {
@@ -495,7 +618,18 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
           <ContextMenuContent>{actions(item)}</ContextMenuContent>
         </ContextMenu>{menu(item)}
       </div>
-      {open && <div {...dropProps(path)} className="ml-3 min-h-8 border-l border-border pl-1">{folders.filter(f => parentOf(f) === path && shownFolder(f)).map(folderRow)}{notes.filter(n => n.folder === path && shownNote(n)).map(noteRow)}</div>}
+      {open && (
+        <div
+          {...dropProps(path)}
+          className={cn(
+            "ml-3 min-h-8 border-l border-border pl-1 transition-[border-color,background-color] duration-100 motion-reduce:transition-none",
+            isDropHere && "rounded-r-md border-primary/70 bg-primary/6",
+          )}
+        >
+          {folders.filter(f => parentOf(f) === path && shownFolder(f)).map(folderRow)}
+          {notes.filter(n => n.folder === path && shownNote(n)).map(noteRow)}
+        </div>
+      )}
     </div>;
   }
 
@@ -517,7 +651,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
           </Button>
         )}
       </div>
-      <nav aria-label="Files and folders" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-3">
+      <nav ref={navRef} aria-label="Files and folders" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-3">
         {loading && <LoadingSkeleton rows={6} className="px-2 py-3">Loading files…</LoadingSkeleton>}
         {filterView?.busy && <LoadingStatus state="searching" className="px-2 py-3 text-xs">Searching files…</LoadingStatus>}
         {filterView?.error && <p role="alert" className="px-2 py-3 text-xs text-destructive">{filterView.error}</p>}
@@ -535,10 +669,14 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
         )}
         {!filterView && notes.some(n => n.is_pinned) && <details><summary className="tree-item">Pinned</summary>{notes.filter(n => n.is_pinned).map(noteRow)}</details>}
         {!filterView && <details><summary className="tree-item">Recent</summary>{[...notes].sort((a,b) => b.updated_at - a.updated_at).slice(0,5).map(noteRow)}</details>}
-        <div ref={treeRef} {...dropProps("")} className="min-h-16 shrink-0 grow" onClick={e => { if (e.target === e.currentTarget) { clearSelection(); setSelectedFolder(null); } }}>
+        <div ref={treeRef} {...dropProps("")} className={cn("min-h-16 shrink-0 grow rounded-md transition-colors duration-100 motion-reduce:transition-none", dropTarget === "" && "bg-primary/5")} onClick={e => { if (e.target === e.currentTarget) { clearSelection(); setSelectedFolder(null); } }}>
           <div className="group/sidebar-row sticky top-0 z-10 my-1 flex items-center bg-sidebar">
             <button type="button" aria-pressed={selectedFolder === ""} onClick={() => { setSelectedFolder(""); clearSelection(); }}
-              className={cn("tree-item min-w-0 flex-1", (dropTarget === "" || selectedFolder === "") && "bg-accent", dropTarget === "" && "ring-1 ring-primary")}>
+              className={cn(
+                "tree-item min-w-0 flex-1 transition-[background-color,box-shadow] duration-100 motion-reduce:transition-none",
+                selectedFolder === "" && dropTarget !== "" && "bg-accent",
+                dropTarget === "" && "bg-primary/12 ring-1 ring-inset ring-primary/65",
+              )}>
               <IconFolder size={14} />Files
             </button>
             <Tip label="Collapse folders"><Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Collapse folders" onClick={() => setExpanded(new Set())}><IconFold /></Button></Tip>
@@ -728,6 +866,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
       <Tip label="Tasks" side="right">
         <Link
           href="/app/tasks"
+          onNavigate={resetOpenTasks}
           aria-label="Tasks"
           className={railItemClass(pathname === "/app/tasks")}
         >
@@ -887,6 +1026,32 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
       if (!deleteNoteTarget) return;
       try { await request(`/api/notes/${deleteNoteTarget.id}`, "DELETE"); if (pathname === `/app/note/${deleteNoteTarget.id}`) router.push("/app"); setDeleteNoteTarget(null); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not delete file."); }
     }} />
+
+    <DragOverlay active={Boolean(fileDrag)} overlayRef={fileOverlayRef}>
+      {fileDrag && (
+        <div className="flex max-w-56 flex-col gap-0.5 rounded-md border border-primary/45 bg-popover/95 px-2.5 py-1.5 text-xs shadow-lg ring-1 ring-primary/20 backdrop-blur-xs">
+          <div className="flex items-center gap-1.5 font-medium text-foreground">
+            {fileDrag.item.type === "folder" ? <IconFolder size={14} className="shrink-0 text-primary" /> : <IconFile size={14} className="shrink-0 text-primary" />}
+            <span className="min-w-0 flex-1 truncate">{draggedNoteCount > 1 ? `${draggedNoteCount} files` : fileDrag.item.name}</span>
+          </div>
+          {fileDrag.target?.valid && (
+            <div className="flex items-center gap-1 pl-5 text-[11px] font-medium text-primary">
+              <span aria-hidden="true">→</span>
+              <span className="truncate">{fileDrag.target.path || "Files (root)"}</span>
+            </div>
+          )}
+        </div>
+      )}
+    </DragOverlay>
+
+    <DragOverlay active={Boolean(bookmarkDrag)} overlayRef={bookmarkOverlayRef}>
+      {bookmarkDrag && (
+        <div className="flex max-w-52 items-center gap-1.5 rounded-md border border-primary/45 bg-popover/95 px-2.5 py-1.5 text-xs font-medium text-foreground shadow-lg ring-1 ring-primary/20 backdrop-blur-xs">
+          <IconBookmark size={14} className="shrink-0 text-primary" />
+          <span className="min-w-0 flex-1 truncate">{bookmarkDrag.item.label || titleByNoteId.get(bookmarkDrag.item.note_id) || "(missing note)"}</span>
+        </div>
+      )}
+    </DragOverlay>
   </>;
 }
 

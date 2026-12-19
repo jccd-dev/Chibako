@@ -58,6 +58,13 @@ const PRESS =
   "transition-[transform,background-color,color,border-color] duration-150 ease-out active:scale-[0.95] motion-reduce:transition-none";
 
 export const NEW_TASK_EVENT = "chibako:new-task";
+export const RESET_TASKS_EVENT = "chibako:reset-tasks";
+
+/** `onNavigate` for links to Tasks. Next reuses the page for an address it already rendered, so an open All tasks
+ * view resets its own filters and cancels the navigation; from anywhere else the link navigates as usual. */
+export function resetOpenTasks(event: { preventDefault: () => void }) {
+  if (!window.dispatchEvent(new Event(RESET_TASKS_EVENT, { cancelable: true }))) event.preventDefault();
+}
 
 export function MobileNav({
   onOpenFiles,
@@ -250,6 +257,7 @@ export function MobileNav({
                 <Link
                   key={id}
                   href={href}
+                  onNavigate={href === "/app/tasks" ? resetOpenTasks : undefined}
                   aria-current={active ? "page" : undefined}
                   className={cls}
                   onClick={() => setMenuOpen(false)}
@@ -309,6 +317,7 @@ export function MobileNav({
                 <Link
                   key={id}
                   href={href}
+                  onNavigate={href === "/app/tasks" ? resetOpenTasks : undefined}
                   scroll={scroll}
                   aria-label={label}
                   title={label}

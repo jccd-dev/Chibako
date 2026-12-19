@@ -36,7 +36,7 @@ test("sidebar drops files into root space and open folder contents", async ({ pa
 
   const rootScope = sidebar.locator("xpath=./div").last();
   const sourceRow = sidebar.getByRole("link", { name: "Drag source", exact: true })
-    .locator("xpath=ancestor::div[@draggable='true'][1]");
+    .locator("xpath=ancestor::div[@data-drag-item='true'][1]");
   const rootBox = await rootScope.boundingBox();
   if (!rootBox) throw new Error("Root drop area is not visible.");
   await sourceRow.dragTo(rootScope, { targetPosition: { x: rootBox.width / 2, y: rootBox.height - 8 } });
@@ -49,7 +49,7 @@ test("sidebar drops files into root space and open folder contents", async ({ pa
   const folderBox = await folderScope.boundingBox();
   if (!folderBox) throw new Error("Open folder drop area is not visible.");
   const rootSourceRow = sidebar.getByRole("link", { name: "Drag source", exact: true })
-    .locator("xpath=ancestor::div[@draggable='true'][1]");
+    .locator("xpath=ancestor::div[@data-drag-item='true'][1]");
   await rootSourceRow.dragTo(folderScope, { targetPosition: { x: folderBox.width / 2, y: folderBox.height / 2 } });
   await expect.poll(async () => {
     const result = await page.request.get(`/api/notes/${note.id}`);

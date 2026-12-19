@@ -59,6 +59,33 @@
   --sidebar-accent-foreground: var(--foreground);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
+  /* Task board & table surfaces + semantic pastel tones (WCAG AA >= 4.5:1 fg/bg). */
+  --task-tray: oklch(0.928 0.007 132);
+  --task-surface: oklch(0.992 0.002 125);
+  --pastel-slate-bg: oklch(0.93 0.01 245);
+  --pastel-slate-fg: oklch(0.35 0.02 248);
+  --pastel-slate-dot: oklch(0.55 0.025 248);
+  --pastel-slate-surface: oklch(0.918 0.012 245);
+  --pastel-sky-bg: oklch(0.935 0.038 236);
+  --pastel-sky-fg: oklch(0.35 0.095 244);
+  --pastel-sky-dot: oklch(0.56 0.145 242);
+  --pastel-sky-surface: oklch(0.922 0.024 236);
+  --pastel-mint-bg: oklch(0.936 0.04 156);
+  --pastel-mint-fg: oklch(0.33 0.095 156);
+  --pastel-mint-dot: oklch(0.55 0.135 156);
+  --pastel-mint-surface: oklch(0.922 0.024 156);
+  --pastel-amber-bg: oklch(0.945 0.046 82);
+  --pastel-amber-fg: oklch(0.39 0.098 68);
+  --pastel-amber-dot: oklch(0.64 0.145 72);
+  --pastel-amber-surface: oklch(0.928 0.026 82);
+  --pastel-rose-bg: oklch(0.94 0.038 16);
+  --pastel-rose-fg: oklch(0.4 0.125 18);
+  --pastel-rose-dot: oklch(0.58 0.175 18);
+  --pastel-rose-surface: oklch(0.924 0.024 16);
+  --pastel-lavender-bg: oklch(0.94 0.038 292);
+  --pastel-lavender-fg: oklch(0.38 0.115 290);
+  --pastel-lavender-dot: oklch(0.55 0.165 290);
+  --pastel-lavender-surface: oklch(0.924 0.024 292);
   --type-interface-body: var(--font-dm-sans);
   --type-interface-heading: var(--font-dm-sans);
   --type-note-body: var(--font-dm-sans);
@@ -104,6 +131,7 @@ html[data-note-font="existing"] {
 [data-font-preview="existing"] { font-family: var(--font-source-sans), system-ui, sans-serif; }
 
 .dark {
+  color-scheme: dark;
   --background: #19191a;
   --foreground: #eff1ed;
   --card: #202022;
@@ -156,12 +184,43 @@ html[data-note-font="existing"] {
   --sidebar-accent-foreground: var(--foreground);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
+  /* Dark-mode task surfaces & pastel washes: recessed well + elevated cards + airy pastel ink. */
+  --task-tray: #141416;
+  --task-surface: #202022;
+  --pastel-slate-bg: oklch(0.265 0.012 250);
+  --pastel-slate-fg: oklch(0.84 0.018 245);
+  --pastel-slate-dot: oklch(0.69 0.028 245);
+  --pastel-slate-surface: oklch(0.185 0.008 250);
+  --pastel-sky-bg: oklch(0.265 0.048 244);
+  --pastel-sky-fg: oklch(0.85 0.082 234);
+  --pastel-sky-dot: oklch(0.73 0.125 236);
+  --pastel-sky-surface: oklch(0.19 0.018 244);
+  --pastel-mint-bg: oklch(0.26 0.048 156);
+  --pastel-mint-fg: oklch(0.855 0.088 154);
+  --pastel-mint-dot: oklch(0.73 0.13 155);
+  --pastel-mint-surface: oklch(0.188 0.018 156);
+  --pastel-amber-bg: oklch(0.275 0.048 76);
+  --pastel-amber-fg: oklch(0.87 0.092 84);
+  --pastel-amber-dot: oklch(0.78 0.135 80);
+  --pastel-amber-surface: oklch(0.195 0.018 78);
+  --pastel-rose-bg: oklch(0.268 0.052 18);
+  --pastel-rose-fg: oklch(0.855 0.088 16);
+  --pastel-rose-dot: oklch(0.72 0.145 18);
+  --pastel-rose-surface: oklch(0.19 0.018 18);
+  --pastel-lavender-bg: oklch(0.268 0.052 292);
+  --pastel-lavender-fg: oklch(0.855 0.088 292);
+  --pastel-lavender-dot: oklch(0.72 0.14 292);
+  --pastel-lavender-surface: oklch(0.19 0.018 292);
 }
 
 html {
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
-  overscroll-behavior: none;
+}
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
 }
 
 html, body {
@@ -423,6 +482,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
   html {
     @apply font-sans;
   }
+  button, a, input, select, textarea, label, [role="button"] { touch-action: manipulation; }
 }
 /* ---- keystroke hints (minimalist kbd micro-UI) ---- */
 .kbd {
@@ -452,10 +512,52 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
   /* 16px stops iOS Safari zooming in when a field takes focus. */
   [data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="native-select"], [data-slot="input-group-control"], [data-slot="combobox-chip-input"], .editor { font-size: 16px; }
 }
-button, a, input, select, textarea, label, [role="button"] { touch-action: manipulation; }
 button, [role="button"] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 @media (hover: hover) and (pointer: fine) {
   .sidebar-row-action { opacity: 0; }
   .group\/sidebar-row:hover .sidebar-row-action,
   .group\/sidebar-row:focus-within .sidebar-row-action { opacity: 1; }
+}
+
+/* ---- pointer drag-and-drop ---- */
+html[data-dragging-cursor] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+html[data-dragging-cursor="grabbing"],
+html[data-dragging-cursor="grabbing"] * {
+  cursor: grabbing !important;
+}
+html[data-dragging-cursor="copy"],
+html[data-dragging-cursor="copy"] * {
+  cursor: copy !important;
+}
+html[data-dragging-cursor="ew-resize"],
+html[data-dragging-cursor="ew-resize"] * {
+  cursor: ew-resize !important;
+}
+html[data-dragging-cursor="not-allowed"],
+html[data-dragging-cursor="not-allowed"] * {
+  cursor: not-allowed !important;
+}
+
+@keyframes drag-overlay-in {
+  from {
+    opacity: 0.85;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.drag-overlay-lift {
+  animation: drag-overlay-in 140ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drag-overlay-lift {
+    animation: none;
+  }
 }

@@ -7,6 +7,9 @@ import { toast } from "sonner";
 import { IconPlus, IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { ActivityOrb } from "@/components/LoadingStatus";
+import { DragOverlay } from "@/components/dnd/DragOverlay";
+import { clampOverlayPoint, reorderBySlot } from "@/components/dnd/drag-math";
+import { usePointerDrag } from "@/components/dnd/use-pointer-drag";
 import { cn } from "@/lib/utils";
 import { noteTreeCache } from "@/features/notes/note-tree-cache";
 import { readTabs, restoreNoteTabs, saveTabs, type NoteTab } from "@/features/notes/note-tabs-state";
@@ -28,6 +31,7 @@ export function NoteTabs() {
   const [loaded, setLoaded] = useState(false);
   const [creating, setCreating] = useState(false);
   const [, startNavigation] = useTransition();
+  const listRef = useRef<HTMLDivElement>(null);
   const treeCache = useMemo(() => noteTreeCache(async () => {
     const response = await fetch("/api/notes");
     if (!response.ok) throw new Error("Could not load notes");
@@ -105,42 +109,61 @@ export function NoteTabs() {
   if (loaded && previousActiveId !== activeId) {
     setPreviousActiveId(activeId);
     if (activeId) {
-      const withoutDraft = activeId === "new" ? tabs : tabs.filter(tab => tab.id !== "new");
-      const next = withoutDraft.some(tab => tab.id === activeId)
+      const withoutDraft = activeId === "new" ? tabs : tabs.filter((tab) => tab.id !== "new");
+      const next = withoutDraft.some((tab) => tab.id === activeId)
         ? withoutDraft
         : [...withoutDraft, { id: activeId, title: activeId === "new" ? "Untitled" : "Loading…" }];
       if (next !== tabs) setTabs(next);
     }
   }
 
-  // Drag-to-reorder lives in transient state; the dropped order persists through
-  // the normal saveTabs effect and comes back in that order on restore.
-  const [dragId, setDragId] = useState<string | null>(null);
+  // Pointer-driven tab reorder: zero React re-renders per pixel; dropped order persists via saveTabs.
+  const { drag, start: startTabDrag, overlayRef, isDragClick } = usePointerDrag<NoteTab, number>({
+    resolveTarget: (point, item) => {
+      const container = listRef.current;
+      if (!container) return null;
+      const barRect = container.getBoundingClientRect();
+      // Generous vertical tolerance so dragging slightly off the tab strip stays smooth.
+      if (point.y < barRect.top - 72 || point.y > barRect.bottom + 72) return null;
+      const nodes = Array.from(container.querySelectorAll<HTMLElement>("[data-note-tab-index]"));
+      if (!nodes.length) return null;
+      const fromIndex = tabsRef.current.findIndex((tab) => tab.id === item.id);
+      if (fromIndex < 0) return null;
+
+      let slot = nodes.length;
+      for (let i = 0; i < nodes.length; i += 1) {
+        const rect = nodes[i].getBoundingClientRect();
+        if (point.x < rect.left + rect.width / 2) {
+          slot = i;
+          break;
+        }
+      }
+      if (slot === fromIndex || slot === fromIndex + 1) return null;
+      return slot;
+    },
+    positionOverlay: (point, origin) => {
+      const container = listRef.current;
+      const barRect = container?.getBoundingClientRect();
+      const vw = typeof window === "undefined" ? 1280 : window.innerWidth;
+      const vh = typeof window === "undefined" ? 800 : window.innerHeight;
+      const minX = barRect ? barRect.left : 8;
+      const maxX = barRect ? Math.max(minX, barRect.right - origin.rect.width) : vw - origin.rect.width - 8;
+      const clampedX = Math.min(Math.max(point.x - origin.offsetX, minX), maxX);
+      return clampOverlayPoint(clampedX, origin.rect.top, origin.rect.width, origin.rect.height, vw, vh, 0);
+    },
+    onDrop: (state) => {
+      if (state.target === null) return;
+      setTabs((current) => {
+        const fromIndex = current.findIndex((tab) => tab.id === state.item.id);
+        return reorderBySlot(current, fromIndex, state.target!) ?? current;
+      });
+    },
+  });
+
+  const dragId = drag?.item.id ?? null;
   const draggedIndex = tabs.findIndex((tab) => tab.id === dragId);
   const dragIndex = draggedIndex < 0 ? null : draggedIndex;
-  const [dropIndex, setDropIndex] = useState<number | null>(null);
-
-  function reorderTabs(from: number, to: number) {
-    setTabs((current) => {
-      if (from < 0 || from >= current.length || to < 0 || to > current.length) return current;
-      const insert = to > from ? to - 1 : to;
-      if (insert === from) return current;
-      const next = [...current];
-      const [moved] = next.splice(from, 1);
-      next.splice(insert, 0, moved);
-      return next;
-    });
-  }
-
-  function endDrag() {
-    setDragId(null);
-    setDropIndex(null);
-  }
-
-  function commitDrop() {
-    if (dragIndex !== null) reorderTabs(dragIndex, dropIndex ?? tabs.length);
-    endDrag();
-  }
+  const dropIndex = drag?.target ?? null;
 
   function closeTab(id: string) {
     const index = tabs.findIndex((tab) => tab.id === id);
@@ -204,53 +227,42 @@ export function NoteTabs() {
       aria-label="Open notes"
     >
       <div
+        ref={listRef}
         className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
-        onDragOver={(event) => {
-          if (dragIndex === null || dragIndex >= tabs.length - 1) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-          setDropIndex(tabs.length);
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          if (dragIndex === null) return;
-          commitDrop();
-        }}
       >
         {tabs.map((tab, index) => {
           const active = tab.id === activeId;
+          const isDragging = dragIndex === index;
+          const showBefore = dragIndex !== null && dropIndex === index;
+          const showAfter = dragIndex !== null && dropIndex === index + 1;
           return (
             <div
               key={tab.id}
-              draggable
-              onDragStart={(event) => {
-                event.dataTransfer.effectAllowed = "move";
-                event.dataTransfer.setData("text/plain", tab.id);
-                setDragId(tab.id);
-              }}
-              onDragOver={(event) => {
-                if (dragIndex === null) return;
-                event.preventDefault();
-                event.stopPropagation();
-                event.dataTransfer.dropEffect = "move";
-                const rect = event.currentTarget.getBoundingClientRect();
-                const target = event.clientX - rect.left < rect.width / 2 ? index : index + 1;
-                setDropIndex(target === dragIndex || target === dragIndex + 1 ? null : target);
-              }}
-              onDragEnd={endDrag}
+              data-note-tab-index={index}
+              data-dragging={isDragging ? "true" : undefined}
+              onPointerDown={(event) => startTabDrag(event, tab, { ignoreSelector: "[data-no-drag]" })}
               className={cn(
-                "group relative flex h-9 min-w-0 max-w-48 pointer-coarse:h-11 flex-1 items-center rounded-md",
+                "group relative flex h-9 min-w-0 max-w-48 pointer-coarse:h-11 flex-1 items-center rounded-md select-none [-webkit-touch-callout:none] transition-[opacity,background-color] duration-100 motion-reduce:transition-none",
                 active
                   ? "bg-muted text-foreground"
                   : "text-muted-foreground hover:bg-muted/60",
-                dragIndex === index && "opacity-40",
+                tabs.length > 1 && "cursor-grab",
+                isDragging && "opacity-30 outline-1 outline-dashed outline-primary/60",
               )}
             >
-              {dragIndex !== null && dropIndex === index && (
-                <span aria-hidden="true" className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-primary" />
+              {showBefore && (
+                <span
+                  aria-hidden="true"
+                  data-testid="tab-drop-indicator"
+                  className="pointer-events-none absolute -left-0.5 inset-y-1 z-20 w-0.5 rounded-full bg-primary before:absolute before:-top-0.5 before:-left-[2px] before:size-1.5 before:rounded-full before:bg-primary after:absolute after:-bottom-0.5 after:-left-[2px] after:size-1.5 after:rounded-full after:bg-primary"
+                />
               )}
-              {dragIndex !== null && dropIndex === index + 1 && (
-                <span aria-hidden="true" className="absolute inset-y-1 right-0 w-0.5 rounded-full bg-primary" />
+              {showAfter && (
+                <span
+                  aria-hidden="true"
+                  data-testid="tab-drop-indicator"
+                  className="pointer-events-none absolute -right-0.5 inset-y-1 z-20 w-0.5 rounded-full bg-primary before:absolute before:-top-0.5 before:-left-[2px] before:size-1.5 before:rounded-full before:bg-primary after:absolute after:-bottom-0.5 after:-left-[2px] after:size-1.5 after:rounded-full after:bg-primary"
+                />
               )}
               {index > 0 && dragIndex === null && !active && tabs[index - 1].id !== activeId && (
                 <span aria-hidden="true" className="pointer-events-none absolute -left-0.5 top-1/2 h-4 w-px -translate-y-1/2 rounded-full bg-border" />
@@ -261,12 +273,16 @@ export function NoteTabs() {
                 aria-selected={active}
                 title={tab.title}
                 className="min-w-0 flex-1 truncate rounded-md px-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-                onClick={() => startNavigation(() => router.push(`/app/note/${tab.id}`))}
+                onClick={() => {
+                  if (isDragClick()) return;
+                  startNavigation(() => router.push(`/app/note/${tab.id}`));
+                }}
               >
                 {tab.title === "Loading…" && <ActivityOrb size={16} className="mr-1 inline-block align-middle" />}{tab.title}
               </button>
               <button
                 type="button"
+                data-no-drag="true"
                 aria-label={`Close ${tab.title} tab`}
                 className={cn(
                   "mr-1 rounded p-1 text-muted-foreground transition pointer-coarse:px-2.5 hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50",
@@ -292,6 +308,17 @@ export function NoteTabs() {
           {!creating && <IconPlus />}
         </Button>
       </div>
+
+      <DragOverlay active={Boolean(drag)} overlayRef={overlayRef}>
+        {drag && (
+          <div
+            style={{ width: drag.origin.rect.width || 160, height: drag.origin.rect.height || 36 }}
+            className="flex items-center rounded-md border border-primary/45 bg-popover/95 px-3 text-[13px] font-medium text-foreground shadow-lg ring-1 ring-primary/20 backdrop-blur-xs"
+          >
+            <span className="min-w-0 flex-1 truncate">{drag.item.title}</span>
+          </div>
+        )}
+      </DragOverlay>
     </div>
   );
 }

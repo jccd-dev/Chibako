@@ -3,16 +3,27 @@ import type { NoteProperties } from "../../lib/markdown";
 import { createNote, getNote, getNoteByPath, NOTE_SUMMARY_COLUMNS, toSummary, updateNote } from "../../lib/notes";
 import { NoteInputError } from "../../lib/note-errors";
 import { getPropertyDefs } from "../../lib/properties";
-import { datedNotes, type DatedNote } from "../calendar/note-dates";
-import { isTask } from "../calendar/task-folder";
+import { datedNotes, isNoteDate, type DatedNote } from "../calendar/note-dates";
+import { folderChoices, isTask } from "../calendar/task-folder";
 import { normalizeFolder } from "../organization/folders";
-import { enableProject, listProjects, projectInFolder } from "./projects";
-import { STATUS_GROUP_LABELS, statusGroup, taskStatuses, type StatusGroup, type TaskStatus } from "./workflow";
+import { enableProject, getProject, listProjects, projectInFolder } from "./projects";
+import { STATUS_GROUP_LABELS, defaultStatusGroup, statusGroup, taskStatuses, type StatusGroup, type TaskStatus } from "./workflow";
 
 export const TASK_VIEWS = ["all", "inbox", "notes"] as const;
 export const TASK_SORTS = ["title", "status", "priority", "date", "folder", "updated"] as const;
 
-export interface TaskQuery {
+type Fields = Record<string, string | boolean | number | null>;
+
+interface TaskFilters {
+  exactStatus?: string;
+  group?: StatusGroup;
+  completed?: boolean;
+  from?: string;
+  to?: string;
+  fields?: Fields;
+}
+
+export interface TaskQuery extends TaskFilters {
   /** All tasks, unassigned tasks or every note. Ignored when `project` is set. */
   view: (typeof TASK_VIEWS)[number];
   project?: string;
@@ -50,19 +61,28 @@ const statusIn = (param: string) => `EXISTS (SELECT 1 FROM json_each(:${param}) 
 
 const prop = (key: string) => `json_extract(properties, '$.${key}')`;
 
+const DATE = prop("date"), END = prop("end_date");
+const LAST_DAY = `max(${DATE}, CASE WHEN date(${END}) = ${END} THEN ${END} ELSE ${DATE} END)`;
+
 type Workflows = Map<string, TaskStatus[]>;
 
 function workflows() {
   const defs = getPropertyDefs();
-  const map: Workflows = new Map(listProjects().map((p) => [p.id, taskStatuses(p, defs)]));
+  const map: Workflows = new Map(listProjects().filter((p) => p.statuses.length).map((p) => [p.id, p.statuses]));
   map.set("inbox", taskStatuses(null, defs));
   return { map, defs, of: (projectId: unknown) => map.get(typeof projectId === "string" && map.has(projectId) ? projectId : "inbox")! };
 }
 
 /** Status names per workflow key that pass `keep`; only the project's own workflow inside a project. */
 function statusesWhere(map: Workflows, query: TaskQuery, keep: (status: TaskStatus) => boolean): string {
-  const entries: Array<[string, TaskStatus[]]> = query.project ? [[query.project, map.get(query.project) ?? map.get("inbox")!]] : [...map];
+  const entries: Array<[string, TaskStatus[]]> = query.project ? [[map.has(query.project) ? query.project : "inbox", map.get(query.project) ?? map.get("inbox")!]] : [...map];
   return JSON.stringify(Object.fromEntries(entries.map(([key, statuses]) => [key, statuses.filter(keep).map((s) => s.name)])));
+}
+
+function matchesGroup(map: Workflows, query: TaskQuery, args: Record<string, unknown>, group: StatusGroup) {
+  args[group] = statusesWhere(map, query, (s) => s.group === group);
+  args[group + "Label"] = STATUS_GROUP_LABELS[group].toLowerCase();
+  return `CASE WHEN ${WORKFLOW_KEY} = 'inbox' THEN lower(coalesce(${STATUS}, '')) = :${group}Label ELSE ${statusIn(group)} END`;
 }
 
 /** Filters shared by pages and counts. Outside a project, a status filter that names a group label matches the whole group. */
@@ -89,6 +109,33 @@ function scope(query: TaskQuery, map: Workflows) {
     where.push(`lower(${prop("priority")}) IN (SELECT lower(value) FROM json_each(:priority))`);
     args.priority = JSON.stringify(query.priority);
   }
+  if (query.exactStatus) {
+    where.push(`${STATUS} = :exactStatus`);
+    args.exactStatus = query.exactStatus;
+  }
+  if (query.group || query.completed !== undefined) {
+    const group = query.group ?? "done";
+    const matches = matchesGroup(map, query, args, group);
+    where.push(!query.group && !query.completed ? `NOT ${matches}` : matches);
+    if (query.group && query.completed !== undefined && query.completed !== (query.group === "done")) where.push("0");
+  }
+  if (query.from || query.to) {
+    where.push(`date(${DATE}) = ${DATE}`);
+    if (query.from) {
+      where.push(`${LAST_DAY} >= :from`);
+      args.from = query.from;
+    }
+    if (query.to) {
+      where.push(`${DATE} <= :to`);
+      args.to = query.to;
+    }
+  }
+  if (query.fields) {
+    where.push(`NOT EXISTS (SELECT 1 FROM json_each(:fields) f WHERE NOT EXISTS
+      (SELECT 1 FROM json_each(notes.properties) p WHERE p.key = f.key AND p.value = f.value
+       AND (p.type = f.type OR (p.type IN ('integer','real') AND f.type IN ('integer','real')))))`);
+    args.fields = JSON.stringify(query.fields);
+  }
   return { where, args };
 }
 
@@ -106,8 +153,8 @@ function order(query: TaskQuery, priorities: string[]) {
 }
 
 /** One page of tasks (or notes) filtered, sorted and paginated in SQLite, with a deterministic order. */
-export function queryTasks(query: TaskQuery): { tasks: TaskResult[]; more: boolean } {
-  const { map, defs, of } = workflows();
+export function queryTasks(query: TaskQuery, context = workflows()): { tasks: TaskResult[]; more: boolean } {
+  const { map, defs, of } = context;
   const { where, args } = scope(query, map);
   if (query.other) {
     where.push(`NOT ${statusIn("column")}`);
@@ -147,39 +194,129 @@ export function countTaskColumns(query: TaskQuery): { columns: Record<string, nu
   return { columns: Object.fromEntries(columns), other };
 }
 
+/** Folders holding the view's tasks, with their parents, whatever else is filtered. */
+export function taskFolders({ view, project }: TaskQuery): string[] {
+  const { where, args } = scope({ view, project }, new Map());
+  const rows = getDb().prepare(`SELECT DISTINCT folder FROM notes WHERE ${where.join(" AND ")}`).all(args) as Array<{ folder: string }>;
+  return folderChoices(rows.map((row) => row.folder));
+}
+
 const CALENDAR_LIMIT = 2000;
 
 /** Dated notes under the same filters whose date or range overlaps `from`..`to` (inclusive), capped. */
 export function queryDatedNotes(query: TaskQuery, from: string, to: string): { notes: DatedNote[]; more: boolean } {
   const { map } = workflows();
-  const { where, args } = scope(query, map);
-  const date = prop("date"), end = prop("end_date");
-  // date() normalizes impossible days such as 02-31, so only real dates equal themselves.
-  where.push(`date(${date}) = ${date}`, `${date} <= :to`,
-    `max(${date}, CASE WHEN date(${end}) = ${end} THEN ${end} ELSE ${date} END) >= :from`);
+  const { where, args } = scope({ ...query, from, to }, map);
   const rows = getDb().prepare(`SELECT ${NOTE_SUMMARY_COLUMNS} FROM notes WHERE ${where.join(" AND ")}
-    ORDER BY ${date}, id LIMIT :limit`).all({ ...args, from, to, limit: CALENDAR_LIMIT + 1 }) as Array<Record<string, unknown>>;
+    ORDER BY ${DATE}, id LIMIT :limit`).all({ ...args, limit: CALENDAR_LIMIT + 1 }) as Array<Record<string, unknown>>;
   return { notes: datedNotes(rows.slice(0, CALENDAR_LIMIT).map(toSummary)), more: rows.length > CALENDAR_LIMIT };
 }
 
-export function listTasks(projectId: string | null | undefined, limit = 50, offset = 0) {
-  const { tasks, more } = projectId
-    ? queryTasks({ view: "all", project: projectId, limit, offset })
-    : queryTasks({ view: projectId === null ? "inbox" : "all", limit, offset });
+interface AgentFilters extends TaskFilters {
+  project_id?: string | null;
+  priority?: string;
+}
+
+function taskQuery({ project_id, priority, ...filters }: AgentFilters): TaskQuery {
+  if (filters.from && filters.to && filters.from > filters.to) throw new NoteInputError("Invalid date range.");
+  return { ...filters, view: project_id === null ? "inbox" : "all", project: project_id ?? undefined, priority: priority ? [priority] : undefined };
+}
+
+export function listTasks(projectId?: string | null, limit = 50, offset = 0, filters: Omit<AgentFilters, "project_id"> = {}) {
+  const context = workflows();
+  const { tasks, more } = queryTasks({ ...taskQuery({ ...filters, project_id: projectId }), limit, offset }, context);
   return {
     tasks: tasks.map(({ id, title, folder, properties, project_id, content_revision, status_group }) => ({
-      id, title, folder, status: typeof properties.status === "string" ? properties.status : null, project_id, content_revision, status_group,
+      id, title, folder, status: typeof properties.status === "string" ? properties.status : null, project_id, content_revision,
+      status_group: project_id && context.map.has(project_id) ? status_group : defaultStatusGroup(properties.status),
+      ...(properties.priority !== undefined && { priority: properties.priority }),
+      ...(properties.date !== undefined && { date: properties.date }),
+      ...(properties.end_date !== undefined && { end_date: properties.end_date }),
     })),
     more,
   };
 }
 
-export function updateTaskStatus(id: string, status: string, revision: number): { id: string; status: string; content_revision: number } {
+export function taskOverview(filters: AgentFilters, today: string) {
+  const { map } = workflows();
+  const query = taskQuery(filters);
+  const { where, args } = scope(query, map);
+  const done = matchesGroup(map, query, args, "done");
+  return getDb().prepare(`WITH matches AS MATERIALIZED (
+    SELECT ${done} AS done, ${DATE} AS start, ${LAST_DAY} AS last
+    FROM notes WHERE ${where.join(" AND ")})
+    SELECT count(*) AS total, count(*) FILTER (WHERE done) AS completed,
+      count(*) FILTER (WHERE NOT done) AS unfinished,
+      count(*) FILTER (WHERE NOT done AND date(start) = start AND last < :today) AS overdue,
+      count(*) FILTER (WHERE NOT done AND date(start) = start AND :today BETWEEN start AND last) AS due_today,
+      count(*) FILTER (WHERE NOT done AND date(start) = start AND start > :today AND start <= date(:today, '+6 days')) AS upcoming
+    FROM matches`).get({ ...args, today }) as Record<string, number>;
+}
+
+function requireTask(id: string) {
+  const note = getNote(id);
+  if (!note || !isTask(note)) throw new NoteInputError("Task not found.", 404);
+  return note;
+}
+
+export function getTask(id: string) {
+  const { title, folder, content_revision, properties } = requireTask(id);
+  const project_id = typeof properties.task_project_id === "string" ? properties.task_project_id : null;
+  const statuses = project_id ? getProject(project_id)?.statuses : undefined;
+  const status_group = statuses?.length ? statusGroup(statuses, properties.status) : defaultStatusGroup(properties.status);
+  return { id, title, folder, content_revision, project_id, properties, status_group };
+}
+
+interface TaskPatch {
+  project_id?: string | null;
+  status?: string;
+  priority?: string | null;
+  date?: string | null;
+  end_date?: string | null;
+  fields?: Fields;
+}
+
+export function saveTask(input: TaskPatch & ({ id: string; expected_revision: number } | { title: string; folder?: string })) {
   return getDb().transaction(() => {
-    const note = getNote(id);
-    if (!note || !isTask(note)) throw new NoteInputError("Task not found.", 404);
-    const updated = updateNote(id, { properties: { status }, expected_revision: revision })!;
-    return { id, status, content_revision: updated.content_revision };
+    const existing = "id" in input ? requireTask(input.id) : null;
+    const { project_id, fields } = input;
+    const projectId = project_id === undefined ? existing?.properties.task_project_id : project_id;
+    const project = typeof projectId === "string" ? getProject(projectId) : null;
+    if (project_id && !project) throw new NoteInputError("Choose an active project for this task.");
+    const properties: Fields = { ...fields };
+    for (const name of Object.keys(properties)) {
+      if (!project?.fields.some((field) => field.name === name)) throw new NoteInputError("Choose a field defined by the project.");
+    }
+    if (project_id !== undefined) properties.task_project_id = project_id;
+    for (const key of ["status", "priority", "date", "end_date"] as const) {
+      if (input[key] !== undefined) properties[key] = input[key];
+    }
+    if (input.date !== undefined || input.end_date !== undefined) {
+      const start = input.date === undefined ? existing?.properties.date : input.date;
+      const end = input.end_date === undefined ? existing?.properties.end_date : input.end_date;
+      if (end != null && (!isNoteDate(start) || !isNoteDate(end) || end < start)) throw new NoteInputError("Choose a start date on or before the end date.");
+    }
+    if (input.priority) {
+      const priority = getPropertyDefs().find((def) => def.name === "priority");
+      if (priority?.type === "select" && priority.options?.length && !priority.options.includes(input.priority)) {
+        throw new NoteInputError(`Choose a priority: ${priority.options.join(", ")}.`);
+      }
+    }
+    if ("id" in input) {
+      if (!Object.keys(properties).length) throw new NoteInputError("Choose a task change.");
+      const result = updateNote(input.id, { properties, expected_revision: input.expected_revision })!;
+      return { id: result.id, status: input.status, content_revision: result.content_revision };
+    }
+    const statuses = taskStatuses(project, getPropertyDefs());
+    if (!project && input.status && statuses.length && !statuses.some((s) => s.name === input.status)) {
+      throw new NoteInputError(`Choose a task status: ${statuses.map((s) => s.name).join(", ")}.`);
+    }
+    const path = normalizeFolder(input.folder ?? "Tasks");
+    if (getNoteByPath(path, input.title)) throw new NoteInputError("A note with this name already exists in that folder.", 409);
+    properties.type = "task";
+    properties.status = input.status ?? statuses[0]?.name ?? null;
+    const result = createNote({ title: input.title, folder: path, properties });
+    return { id: result.id, content_revision: result.content_revision };
   }).immediate();
 }
 

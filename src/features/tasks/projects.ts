@@ -27,6 +27,13 @@ export function listProjects(): ProjectChoice[] {
   return (getDb().prepare(`${PROJECT_SELECT} ORDER BY n.folder, n.title, n.id`).all() as ProjectRow[]).map(toChoice);
 }
 
+export function projectPage(limit = 50, offset = 0) {
+  const rows = getDb().prepare(`SELECT n.id, n.title, n.folder FROM task_projects p
+    JOIN notes n ON n.id = p.note_id WHERE n.deleted_at IS NULL
+    ORDER BY n.folder, n.title, n.id LIMIT ? OFFSET ?`).all(limit + 1, offset);
+  return { projects: rows.slice(0, limit), more: rows.length > limit };
+}
+
 export function getProject(id: string): ProjectChoice | null {
   const row = getDb().prepare(`${PROJECT_SELECT} AND p.note_id = ?`).get(id) as ProjectRow | undefined;
   return row ? toChoice(row) : null;

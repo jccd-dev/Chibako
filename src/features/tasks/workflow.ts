@@ -30,11 +30,15 @@ export const TASK_KEYS = ["type", "status", "priority", "date", "end_date", "tas
 
 const GROUP_BY_LABEL = new Map(Object.entries(STATUS_GROUP_LABELS).map(([group, label]) => [label.toLowerCase(), group as StatusGroup]));
 
+export function defaultStatusGroup(status: unknown): StatusGroup | null {
+  return typeof status === "string" ? GROUP_BY_LABEL.get(status.toLowerCase()) ?? null : null;
+}
+
 /** A project's own statuses, or the vault status options when it defines none. */
 export function taskStatuses(config: ProjectConfig | null | undefined, defs: PropertyDef[]): TaskStatus[] {
   if (config?.statuses.length) return config.statuses;
   const options = defs.find((def) => def.name === "status" && def.type === "select")?.options ?? [];
-  return options.map((name) => ({ name, group: GROUP_BY_LABEL.get(name.toLowerCase()) ?? null }));
+  return options.map((name) => ({ name, group: defaultStatusGroup(name) }));
 }
 
 export function statusGroup(statuses: TaskStatus[], status: unknown): StatusGroup | null {

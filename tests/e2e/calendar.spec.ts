@@ -308,12 +308,16 @@ test("Calendar drags a pill to move it and drags its edges to resize the range",
   await mouseDrag(page, pills.getByTestId("calendar-pill-end"), page.locator(`[data-note-date="${year}-06-15"]`));
   await expect.poll(() => savedRange(page, id)).toEqual({ date: `${year}-06-12`, end_date: `${year}-06-15` });
 
+  // Moving a multi-day range places its start date on the cursor-targeted cell regardless of where the pill was grabbed.
+  await mouseDrag(page, pills.first(), page.locator(`[data-note-date="${year}-06-16"]`));
+  await expect.poll(() => savedRange(page, id)).toEqual({ date: `${year}-06-16`, end_date: `${year}-06-19` });
+
   // Dragging the start past the end collapses to one day and removes end_date.
-  await mouseDrag(page, pills.getByTestId("calendar-pill-start"), page.locator(`[data-note-date="${year}-06-20"]`));
-  await expect.poll(() => savedRange(page, id)).toEqual({ date: `${year}-06-15`, end_date: undefined });
+  await mouseDrag(page, pills.getByTestId("calendar-pill-start"), page.locator(`[data-note-date="${year}-06-22"]`));
+  await expect.poll(() => savedRange(page, id)).toEqual({ date: `${year}-06-19`, end_date: undefined });
 
   await page.reload();
-  await expect(dayCell(page, `${year}-06-15`).getByTestId("calendar-pill").filter({ hasText: title })).toBeVisible();
+  await expect(dayCell(page, `${year}-06-19`).getByTestId("calendar-pill").filter({ hasText: title })).toBeVisible();
   // A plain click still opens the Note.
   await pills.first().click();
   await expect(page.getByRole("dialog").getByLabel("Task title")).toHaveValue(title);

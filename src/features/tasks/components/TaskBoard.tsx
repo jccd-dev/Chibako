@@ -1,88 +1,586 @@
 "use client";
 
-import { useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { IconCalendar, IconFlag, IconLayoutKanban, IconGripVertical, IconPlus } from "@tabler/icons-react";
 import type { TaskResult } from "@/features/tasks/tasks";
-import { Badge } from "@/components/ui/badge";
+import { DragOverlay } from "@/components/dnd/DragOverlay";
+import { usePointerDrag } from "@/components/dnd/use-pointer-drag";
 import { Button } from "@/components/ui/button";
-import { IconPlus } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { dateLabel } from "./TaskTable";
-import { TaskStatusSelect } from "./TaskStatusSelect";
+import { formatLocalIsoDate, isPastDueDate, PASTEL_TONE_CLASSES, priorityTone, statusTone, type PastelTone } from "./task-tones";
 import { useTaskResults } from "./useTaskResults";
 import type { BoardColumn, WorkspaceContext } from "./TaskWorkspace";
 
-/** Status columns that load cards in pages. Drag a card to move it, or use its status menu. */
+interface DraggedCard {
+  task: TaskResult;
+  sourceColumn: string | undefined;
+  done: boolean;
+}
+
+interface BoardDropTarget {
+  columnKey: string | undefined;
+  droppable: boolean;
+}
+
+interface DraggedColumn {
+  column: BoardColumn;
+  index: number;
+  count: number | undefined;
+}
+
+type Step = -1 | 1;
+
+function columnAt(x: number, y: number): BoardDropTarget | null {
+  for (const el of document.elementsFromPoint(x, y)) {
+    const section = el.closest<HTMLElement>("[data-board-column-key]");
+    if (!section) continue;
+    const rawKey = section.dataset.boardColumnKey;
+    return {
+      columnKey: rawKey === "__other__" ? undefined : rawKey,
+      droppable: section.dataset.boardDroppable === "true",
+    };
+  }
+  return null;
+}
+
+function sameBoardTarget(a: BoardDropTarget | null, b: BoardDropTarget | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.columnKey === b.columnKey && a.droppable === b.droppable;
+}
+
+/** Insertion slot (0 .. reorderable count) for a dragged column, or null once the pointer leaves the board. */
+function columnSlotAt(board: HTMLElement | null, x: number, y: number): number | null {
+  if (!board) return null;
+  const bounds = board.getBoundingClientRect();
+  if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
+  const sections = Array.from(board.querySelectorAll<HTMLElement>('[data-board-droppable="true"]'));
+  const slot = sections.findIndex((section) => {
+    const rect = section.getBoundingClientRect();
+    return x < rect.left + rect.width / 2;
+  });
+  return slot === -1 ? sections.length : slot;
+}
+
+const textProperty = (task: TaskResult, key: string) => {
+  const value = task.properties[key];
+  return typeof value === "string" ? value : "";
+};
+
+/** Status columns that load cards in pages. Drag cards between columns, or drag a column header to reorder the workflow. */
 export function TaskBoard({ context, columns }: { context: WorkspaceContext; columns: BoardColumn[] }) {
-  const summary = useTaskResults(context.params, 1, context.refreshKey, true);
-  const counts = summary.counts;
-  const count = (column: BoardColumn) => !counts ? undefined
-    : column.column === undefined ? counts.other : Object.hasOwn(counts.columns, column.column) ? counts.columns[column.column] : 0;
-  const dragged = useRef<TaskResult | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  /** Card moved by keyboard; it takes focus back when it mounts in its new column. */
+  const focusTaskRef = useRef<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const todayIso = useMemo(() => formatLocalIsoDate(new Date()), []);
+  const counts = context.counts;
+  const reorderableCount = columns.filter((column) => column.column !== undefined).length;
+
+  const activeOptimisticMoves = useMemo(() => {
+    const active: Array<{ id: string; fromColumn: string | undefined; toColumn: string }> = [];
+    for (const [id, move] of context.optimisticMoves) {
+      if (move.settledAtRefresh === null || context.countsLoadedRefresh < move.settledAtRefresh) {
+        active.push({ id, fromColumn: move.fromColumn, toColumn: move.toColumn });
+      }
+    }
+    return active;
+  }, [context.optimisticMoves, context.countsLoadedRefresh]);
+
+  const count = (column: BoardColumn) => {
+    if (!counts) return undefined;
+    const base = column.column === undefined
+      ? counts.other
+      : Object.hasOwn(counts.columns, column.column)
+        ? counts.columns[column.column]
+        : 0;
+    let delta = 0;
+    for (const move of activeOptimisticMoves) {
+      if (move.fromColumn === column.column) delta -= 1;
+      if (move.toColumn === column.column) delta += 1;
+    }
+    return Math.max(0, base + delta);
+  };
+
+  const { drag, start, overlayRef, isDragClick } = usePointerDrag<DraggedCard, BoardDropTarget>({
+    resolveTarget: (point) => columnAt(point.x, point.y),
+    targetsEqual: sameBoardTarget,
+    scrollContainers: () => {
+      const board = boardRef.current;
+      if (!board) return [];
+      const lists = Array.from(board.querySelectorAll<HTMLElement>("[data-board-scroll-list]"));
+      return [board, ...lists];
+    },
+    cursor: (state) => {
+      if (state.target && !state.target.droppable) return "not-allowed";
+      return "grabbing";
+    },
+    onDrop: (state) => {
+      const target = state.target;
+      if (!target || !target.droppable || target.columnKey === undefined) return;
+      if (target.columnKey === state.item.sourceColumn) return;
+      const column = columns.find((col) => col.column === target.columnKey);
+      if (column) context.moveToColumn(state.item.task, column);
+    },
+  });
+
+  const { drag: columnDrag, start: startColumnDrag, overlayRef: columnOverlayRef } = usePointerDrag<DraggedColumn, number>({
+    resolveTarget: (point) => columnSlotAt(boardRef.current, point.x, point.y),
+    scrollContainers: () => [boardRef.current],
+    onDrop: ({ item, target }) => {
+      if (target === null) return;
+      reorderColumn(item.column, item.index, target > item.index ? target - 1 : target);
+    },
+  });
+
+  function reorderColumn(column: BoardColumn, from: number, to: number) {
+    if (from === to || to < 0 || to >= reorderableCount) return;
+    context.reorderColumns(from, to);
+    setAnnouncement(`${column.label} column, position ${to + 1} of ${reorderableCount}.`);
+  }
+
+  function moveByKeyboard(task: TaskResult, columnIndex: number, step: Step) {
+    if (context.pending.has(task.id)) return;
+    const target = columns[columnIndex + step];
+    if (target?.column === undefined) {
+      setAnnouncement(`No column to the ${step < 0 ? "left" : "right"} accepts “${task.title}”.`);
+      return;
+    }
+    focusTaskRef.current = task.id;
+    setAnnouncement(`Moving “${task.title}” to ${target.label}.`);
+    context.moveToColumn(task, target);
+  }
+
+  const dropColumn = drag?.target?.droppable && drag.target.columnKey !== drag.item.sourceColumn
+    ? columns.find((column) => column.column === drag.target?.columnKey)
+    : undefined;
+  // The two slots beside the dragged column would leave it in place, so they show no insertion bar.
+  const insertSlot = columnDrag && columnDrag.target !== null
+    && columnDrag.target !== columnDrag.item.index && columnDrag.target !== columnDrag.item.index + 1
+    ? columnDrag.target
+    : null;
+
   return (
-    <div className="flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto p-3 sm:p-6" data-testid="tasks-board">
-      {summary.error && <Button variant="outline" size="sm" className="self-start" onClick={summary.retry}>Retry loading counts</Button>}
-      {columns.filter(column => column.column !== undefined || counts?.other !== 0).map((column) => (
-        <Column key={column.column === undefined ? "other" : `column:${column.column}`} column={column} count={count(column)} context={context}
-          dragging={() => Boolean(dragged.current)}
-          onDrag={(task) => { dragged.current = task; }}
-          onDrop={() => {
-            if (dragged.current) context.moveToColumn(dragged.current, column);
-            dragged.current = null;
-          }} />
-      ))}
+    <>
+      <p aria-live="polite" className="sr-only">{announcement}</p>
+      <div
+        ref={boardRef}
+        className={cn(
+          "flex min-h-0 items-start gap-4 overflow-auto overscroll-x-contain pt-1 pb-3",
+          context.embedded ? "-mx-2.5 max-h-[40rem] scroll-px-2.5 px-2.5" : "scroll-px-4 px-4 sm:scroll-px-6 sm:px-6",
+          !drag && !columnDrag && "snap-x",
+        )}
+        data-testid="tasks-board"
+      >
+        {context.countsError && (
+          <Button variant="outline" size="sm" className="self-start" onClick={context.retryCounts}>
+            Retry loading counts
+          </Button>
+        )}
+        {columns.map((column, index) => {
+          if (column.column === undefined && !counts?.other && !context.countsError) return null;
+          const columnCount = count(column);
+          return (
+            <Column
+              key={column.column === undefined ? "other" : `column:${column.column}`}
+              column={column}
+              count={columnCount}
+              context={context}
+              todayIso={todayIso}
+              draggedTaskId={drag?.item.task.id ?? null}
+              isDropTarget={dropColumn === column}
+              isInvalidHover={Boolean(drag?.target && !drag.target.droppable && column.column === undefined)}
+              isColumnDragging={columnDrag?.item.column.column !== undefined && columnDrag.item.column.column === column.column}
+              insertEdge={
+                column.column === undefined ? null
+                  : insertSlot === index ? "before"
+                    : insertSlot === reorderableCount && index === reorderableCount - 1 ? "after"
+                      : null
+              }
+              focusTaskRef={focusTaskRef}
+              onStartDrag={(event, task, done) => start(event, { task, sourceColumn: column.column, done })}
+              onStartColumnDrag={(event) => startColumnDrag(event, { column, index, count: columnCount }, { ignoreSelector: "[data-no-drag]" })}
+              onShiftColumn={(step) => reorderColumn(column, index, index + step)}
+              onShiftTask={(task, step) => moveByKeyboard(task, index, step)}
+              isDragClick={isDragClick}
+            />
+          );
+        })}
+      </div>
+
+      <DragOverlay active={Boolean(drag)} overlayRef={overlayRef}>
+        {drag && (
+          <div
+            style={{ width: drag.origin.rect.width || 274 }}
+            className="rotate-[0.75deg] rounded-xl border border-primary/45 bg-[var(--task-surface)] p-3 shadow-xl ring-1 ring-primary/25 motion-reduce:rotate-0"
+          >
+            <CardContent task={drag.item.task} context={context} done={drag.item.done} todayIso={todayIso}>
+              <CardTitle task={drag.item.task} done={drag.item.done} />
+            </CardContent>
+          </div>
+        )}
+      </DragOverlay>
+
+      <DragOverlay active={Boolean(columnDrag)} overlayRef={columnOverlayRef}>
+        {columnDrag && (
+          <div
+            style={{ width: columnDrag.origin.rect.width || 296 }}
+            className="flex items-center gap-1.5 rounded-xl border border-primary/45 bg-[var(--task-surface)] py-2 pr-3 pl-1.5 shadow-xl ring-1 ring-primary/25"
+          >
+            <span className="grid size-6 shrink-0 place-items-center text-muted-foreground">
+              <IconGripVertical className="size-3.5" aria-hidden="true" />
+            </span>
+            <TonePill tone={columnDrag.item.column.tone}>{columnDrag.item.column.label}</TonePill>
+            <span className="px-1 text-xs font-medium text-muted-foreground tabular-nums">{columnDrag.item.count}</span>
+          </div>
+        )}
+      </DragOverlay>
+    </>
+  );
+}
+
+function TonePill({ tone, children }: { tone: PastelTone; children: ReactNode }) {
+  return (
+    <span className={cn(
+      "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+      PASTEL_TONE_CLASSES[tone].pill,
+    )}>
+      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", PASTEL_TONE_CLASSES[tone].dot)} />
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+function PriorityTag({ priority }: { priority: string }) {
+  const tone = PASTEL_TONE_CLASSES[priorityTone(priority)];
+  return (
+    <span
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+        tone.pill,
+      )}
+    >
+      <IconFlag className="size-3 shrink-0 opacity-80" aria-hidden="true" />
+      <span className="truncate">{priority}</span>
+    </span>
+  );
+}
+
+function Column({
+  column,
+  count,
+  context,
+  todayIso,
+  draggedTaskId,
+  isDropTarget,
+  isInvalidHover,
+  isColumnDragging,
+  insertEdge,
+  focusTaskRef,
+  onStartDrag,
+  onStartColumnDrag,
+  onShiftColumn,
+  onShiftTask,
+  isDragClick,
+}: {
+  column: BoardColumn;
+  count: number | undefined;
+  context: WorkspaceContext;
+  todayIso: string;
+  draggedTaskId: string | null;
+  isDropTarget: boolean;
+  isInvalidHover: boolean;
+  isColumnDragging: boolean;
+  insertEdge: "before" | "after" | null;
+  focusTaskRef: RefObject<string | null>;
+  onStartDrag: (event: ReactPointerEvent, task: TaskResult, done: boolean) => void;
+  onStartColumnDrag: (event: ReactPointerEvent) => void;
+  onShiftColumn: (step: Step) => void;
+  onShiftTask: (task: TaskResult, step: Step) => void;
+  isDragClick: () => boolean;
+}) {
+  const results = useTaskResults(
+    { ...context.params, ...(column.column === undefined ? { other: "1" } : { column: column.column }) },
+    20,
+    context.refreshKey,
+  );
+  const droppable = column.column !== undefined;
+  const reorderable = droppable && context.canReorderColumns;
+
+  const displayedTasks = useMemo(() => {
+    const incoming: TaskResult[] = [];
+    const outgoing = new Set<string>();
+    for (const [id, move] of context.optimisticMoves) {
+      if (move.settledAtRefresh !== null && results.loadedRefresh >= move.settledAtRefresh) continue;
+      if (move.fromColumn === column.column && move.toColumn !== column.column) outgoing.add(id);
+      if (move.toColumn === column.column && move.fromColumn !== column.column) incoming.push(move.task);
+    }
+    const base = outgoing.size ? results.tasks.filter((task) => !outgoing.has(task.id)) : results.tasks;
+    if (!incoming.length) return base;
+    const existingIds = new Set(base.map((task) => task.id));
+    const prepended = incoming.filter((task) => !existingIds.has(task.id));
+    return prepended.length ? [...prepended, ...base] : base;
+  }, [results.tasks, results.loadedRefresh, context.optimisticMoves, column.column]);
+
+  return (
+    <div className={cn(
+      "flex w-[min(18.5rem,88%)] max-w-96 min-w-0 shrink-0 grow snap-start flex-col gap-2",
+      context.embedded ? "max-h-[39rem]" : "max-h-full",
+      draggedTaskId && "self-stretch",
+    )}>
+      <section
+        aria-label={`${column.label} column`}
+        data-board-column-key={column.column ?? "__other__"}
+        data-board-column-label={column.label}
+        data-board-droppable={droppable ? "true" : "false"}
+        data-drop-target={isDropTarget ? "true" : undefined}
+        data-dragging={isColumnDragging ? "true" : undefined}
+        className={cn(
+          "relative flex min-h-0 flex-col rounded-lg transition-[background-color,box-shadow,opacity] duration-150 motion-reduce:transition-none",
+          isDropTarget
+            ? cn("ring-1 ring-primary/55", PASTEL_TONE_CLASSES[column.tone].columnTint)
+            : "bg-transparent",
+          isInvalidHover && "opacity-75",
+          isColumnDragging && "opacity-40 ring-1 ring-primary/45",
+        )}
+      >
+        {insertEdge && (
+          <div
+            aria-hidden="true"
+            data-testid="board-column-drop-indicator"
+            className={cn(
+              "pointer-events-none absolute inset-y-0 w-1 rounded-full bg-primary",
+              insertEdge === "before" ? "-left-[9px]" : "-right-[9px]",
+            )}
+          />
+        )}
+        <header
+          onPointerDown={reorderable && !context.reorderingColumns ? onStartColumnDrag : undefined}
+          className={cn(
+            "mb-2 flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--task-tray)] py-1 pr-2",
+            reorderable ? "cursor-grab pl-1.5 select-none [-webkit-touch-callout:none]" : "pl-3",
+          )}
+        >
+          {reorderable && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              // Stays focusable while an order saves, so repeated arrow presses keep their place.
+              focusableWhenDisabled
+              disabled={context.reorderingColumns}
+              aria-label={`Reorder ${column.label} column`}
+              aria-keyshortcuts="ArrowLeft ArrowRight"
+              title="Drag or use the left and right arrow keys to reorder"
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                event.preventDefault();
+                onShiftColumn(event.key === "ArrowLeft" ? -1 : 1);
+              }}
+              className="cursor-grab touch-none text-muted-foreground data-disabled:opacity-50"
+            >
+              <IconGripVertical className="size-3.5" aria-hidden="true" />
+            </Button>
+          )}
+          <h2 className="flex min-w-0" title={column.label}>
+            <TonePill tone={column.tone}>{column.label}</TonePill>
+          </h2>
+          {count !== undefined && (
+            <span className="px-1 text-xs font-medium text-muted-foreground tabular-nums" aria-label={`${count} items`}>{count}</span>
+          )}
+          {column.createStatus !== undefined && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              data-no-drag="true"
+              className="ml-auto size-7 text-muted-foreground hover:text-foreground"
+              aria-label={`New task in ${column.label}`}
+              onClick={() => context.create(column.createStatus)}
+            >
+              <IconPlus aria-hidden="true" />
+            </Button>
+          )}
+        </header>
+        <div
+          data-board-scroll-list="true"
+          className="flex min-h-16 flex-auto flex-col gap-2 overflow-y-auto overscroll-y-contain"
+        >
+          {results.error ? (
+            <Button variant="outline" size="sm" onClick={results.retry}>Retry</Button>
+          ) : results.loading ? (
+            <div className="flex flex-col gap-2.5" aria-hidden="true">
+              <div className="h-28 animate-pulse rounded-xl bg-[var(--task-surface)]/70" />
+              <div className="h-28 animate-pulse rounded-xl bg-[var(--task-surface)]/50" />
+            </div>
+          ) : displayedTasks.length ? displayedTasks.map((task) => (
+            <Card
+              key={task.id}
+              task={task}
+              context={context}
+              todayIso={todayIso}
+              // The column's group is right at once after a move; the task's own group follows with the next load.
+              done={(column.group ?? task.status_group) === "done"}
+              isDragging={draggedTaskId === task.id}
+              focusTaskRef={focusTaskRef}
+              onStartDrag={onStartDrag}
+              onShift={(step) => onShiftTask(task, step)}
+              isDragClick={isDragClick}
+            />
+          )) : (
+            <div className={cn("rounded-lg border border-dashed border-border px-2 py-5 text-center text-xs text-muted-foreground", isDropTarget && "invisible")}>
+              <p className="font-medium">Nothing here.</p>
+              <p className="mt-0.5">{droppable ? "Drag a task here." : "Tasks with an unlisted status show here."}</p>
+            </div>
+          )}
+          {results.more && <Button variant="outline" size="sm" className="shrink-0" onClick={results.loadMore}>Load more</Button>}
+        </div>
+      </section>
+      {column.createStatus !== undefined && (
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Add task to ${column.label}`}
+          className="h-9 w-full shrink-0 rounded-lg border-dashed bg-transparent shadow-none text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => context.create(column.createStatus)}
+        >
+          <IconPlus data-icon="inline-start" aria-hidden="true" />
+          Add task
+        </Button>
+      )}
+      {draggedTaskId && droppable && (
+        <div
+          aria-hidden="true"
+          data-board-column-key={column.column}
+          data-board-droppable="true"
+          className="flex-1"
+        />
+      )}
     </div>
   );
 }
 
-function Column({ column, count, context, dragging, onDrag, onDrop }: {
-  column: BoardColumn;
-  count: number | undefined;
+function Card({ task, context, todayIso, done, isDragging, focusTaskRef, onStartDrag, onShift, isDragClick }: {
+  task: TaskResult;
   context: WorkspaceContext;
-  dragging: () => boolean;
-  onDrag: (task: TaskResult | null) => void;
-  onDrop: () => void;
+  todayIso: string;
+  done: boolean;
+  isDragging: boolean;
+  focusTaskRef: RefObject<string | null>;
+  onStartDrag: (event: ReactPointerEvent, task: TaskResult, done: boolean) => void;
+  onShift: (step: Step) => void;
+  isDragClick: () => boolean;
 }) {
-  const results = useTaskResults({ ...context.params, ...(column.column === undefined ? { other: "1" } : { column: column.column }) }, 20, context.refreshKey);
-  const [over, setOver] = useState(false);
-  const droppable = column.column !== undefined;
+  const titleRef = useRef<HTMLButtonElement>(null);
+  const isPending = context.pending.has(task.id);
+
+  // A keyboard move unmounts the focused card. Focus follows it, then clears the ref so later remounts never steal focus.
+  useEffect(() => {
+    if (focusTaskRef.current === task.id && document.activeElement === document.body) {
+      titleRef.current?.focus();
+      focusTaskRef.current = null;
+    }
+  }, [focusTaskRef, task.id]);
+
+  function onTitleKeyDown(event: ReactKeyboardEvent) {
+    if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+    event.preventDefault(); // Alt+Arrow is browser history on Windows and Linux.
+    onShift(event.key === "ArrowLeft" ? -1 : 1);
+  }
+
   return (
-    <section aria-label={`${column.label} column`}
-      className={cn("flex w-72 shrink-0 snap-start flex-col rounded-lg bg-muted/40", over && "ring-2 ring-ring/50")}
-      onDragOver={(e) => { if (droppable && dragging()) { e.preventDefault(); setOver(true); } }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        onDrop();
-      }}>
-      <header className="flex items-center gap-2 px-3 py-2">
-        <h2 className="text-sm font-semibold">{column.label}</h2>
-        {count !== undefined && <span className="text-xs text-muted-foreground" aria-label={`${count} items`}>{count}</span>}
-        {column.createStatus !== undefined && (
-          <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={`New task in ${column.label}`} onClick={() => context.create(column.createStatus)}>
-            <IconPlus />
-          </Button>
-        )}
-      </header>
-      <div className="flex min-h-16 flex-col gap-2 overflow-y-auto px-2 pb-2">
-        {results.error ? (
-          <Button variant="outline" size="sm" onClick={results.retry}>Retry</Button>
-        ) : results.tasks.length ? results.tasks.map((task) => (
-          <article key={task.id} draggable={!context.pending.has(task.id)}
-            onDragStart={(e) => { onDrag(task); e.dataTransfer.setData("text/plain", task.id); e.dataTransfer.effectAllowed = "move"; }}
-            onDragEnd={() => onDrag(null)}
-            className={cn("rounded-md border bg-background p-2 shadow-xs", context.pending.has(task.id) && "opacity-60")}>
-            <button type="button" onClick={() => context.open(task.id)} className="block w-full text-left text-sm font-medium hover:underline">{task.title}</button>
-            <div className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
-              {typeof task.properties.priority === "string" && <Badge variant="outline">{task.properties.priority}</Badge>}
-              {dateLabel(task) && <span>{dateLabel(task)}</span>}
-              {context.showProject && <span className="truncate">{context.projectLabel(task.project_id)}</span>}
-            </div>
-            <div className="mt-2"><TaskStatusSelect task={task} context={context} /></div>
-          </article>
-        )) : !results.loading && <p className="px-1 py-3 text-xs text-muted-foreground">Nothing here.</p>}
-        {results.more && <Button variant="outline" size="sm" onClick={results.loadMore}>Load more</Button>}
-      </div>
-    </section>
+    <article
+      data-dragging={isDragging ? "true" : undefined}
+      inert={isDragging || undefined}
+      onPointerDown={!isPending ? (event) => onStartDrag(event, task, done) : undefined}
+      onClick={() => { if (!isDragClick()) context.open(task.id); }}
+      className={cn(
+        "shrink-0 rounded-lg border border-border/80 bg-[var(--task-surface)] p-3 select-none [-webkit-touch-callout:none] transition-[opacity,border-color,background-color] duration-100 motion-reduce:transition-none",
+        isPending ? "opacity-65" : "cursor-grab touch-manipulation hover:border-primary/50",
+        isDragging && "border-dashed border-primary/55 bg-muted/50 opacity-35",
+      )}
+    >
+      <CardContent task={task} context={context} done={done} todayIso={todayIso}>
+        {/* Activating the button bubbles to the card, which opens the task once. */}
+        <button
+          ref={titleRef}
+          type="button"
+          aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+          title={task.title}
+          onKeyDown={onTitleKeyDown}
+          className="block w-full rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <CardTitle task={task} done={done} />
+        </button>
+      </CardContent>
+    </article>
+  );
+}
+
+function CardTitle({ task, done }: { task: TaskResult; done: boolean }) {
+  return (
+    <span className={cn(
+      "line-clamp-2 text-sm leading-5 font-semibold wrap-anywhere",
+      done ? "text-muted-foreground line-through decoration-muted-foreground/50" : "text-foreground",
+    )}>
+      {task.title}
+    </span>
+  );
+}
+
+/** Reserve the same title and metadata space for every card, including the drag preview. */
+function CardContent({ task, context, done, todayIso, children }: {
+  task: TaskResult;
+  context: WorkspaceContext;
+  done: boolean;
+  todayIso: string;
+  children: ReactNode;
+}) {
+  const fields = context.cardFields;
+  const status = fields.includes("status") && textProperty(task, "status");
+  const tone = status && (context.columns.find((column) => column.label === status)?.tone ?? statusTone(status, task.status_group));
+  const priority = fields.includes("priority") && textProperty(task, "priority");
+  const date = fields.includes("date") && dateLabel(task);
+  const project = fields.includes("project") && context.showProject && context.projectLabel(task.project_id);
+  const overdue = !done && isPastDueDate(textProperty(task, "date"), textProperty(task, "end_date"), todayIso);
+
+  return (
+    <div className="min-w-0">
+      {project && (
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <IconLayoutKanban size={13} className="shrink-0" aria-hidden="true" />
+          <span className="truncate">{project}</span>
+        </div>
+      )}
+      <div className="h-10">{children}</div>
+      {(fields.includes("priority") || fields.includes("status")) && (
+        <div className="mt-2 flex h-5 items-center gap-1.5">
+          {priority && <PriorityTag priority={priority} />}
+          {tone && <TonePill tone={tone}>{status}</TonePill>}
+        </div>
+      )}
+      {fields.includes("date") && (
+        <div className={cn(
+          "-mx-3 mt-3 -mb-3 flex h-9 items-center justify-end px-3 text-xs text-muted-foreground",
+          date && "border-t border-border/60",
+        )}>
+          {date && (
+            <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap tabular-nums">
+              <IconCalendar size={14} className="shrink-0" aria-hidden="true" />
+              {overdue && <span className="sr-only">Overdue: </span>}
+              <span className="truncate">{date}</span>
+            </span>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

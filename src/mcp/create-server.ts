@@ -1,4 +1,6 @@
-import { listTasks, updateTaskStatus } from "../features/tasks/tasks";
+import { getProject, projectPage } from "../features/tasks/projects";
+import { taskStatuses } from "../features/tasks/workflow";
+import { getTask, listTasks, saveTask, taskOverview } from "../features/tasks/tasks";
 import { confirmStatement } from "../features/finance/statements";
 import { getCardPaymentOptions, recordCardPayment } from "../features/finance/card-payments";
 import { recordCardPaymentSchema } from "../features/finance/credit-cycle-types";
@@ -157,32 +159,82 @@ if (options.memoryPrincipal?.scopes.includes("memory:write")) {
   }, (args) => memoryResult(() => readMemory(principal, args)));
 }
 
-if (authorized(["notes:read"])) server.registerTool("list_tasks", {
-  title: "List tasks",
-  description: "Read tasks and their current status and content_revision. Omit project_id for all tasks, use null for Inbox or a project note ID for one project.",
-  inputSchema: z.object({
-    project_id: z.string().uuid().nullable().optional(),
-    limit: z.number().int().min(1).max(100).optional(),
-    offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
-  }).strict(),
-  annotations: READ_ONLY,
-}, ({ project_id, limit, offset }) => ok(listTasks(project_id, limit, offset)));
+const taskId = z.string().uuid();
+const page = {
+  limit: z.number().int().min(1).max(100).optional(),
+  offset: z.number().int().nonnegative().safe().optional(),
+};
+const label = z.string().trim().min(1).max(200).regex(/^[^\r\n]+$/);
+const day = z.string().date();
+const fieldKey = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
+const fieldValue = z.union([z.string().max(2000).regex(/^[^\r\n]*$/), z.number().finite(), z.boolean()]);
+const taskFilters = {
+  project_id: taskId.nullable().optional(), status: label.optional(), status_group: z.enum(["todo", "doing", "done"]).optional(),
+  priority: label.optional(), from: day.optional(), to: day.optional(), completed: z.boolean().optional(), fields: z.record(fieldKey, fieldValue).optional(),
+};
+const changes = {
+  status: label.optional(), priority: label.nullable().optional(), date: day.nullable().optional(), end_date: day.nullable().optional(),
+  fields: z.record(fieldKey, fieldValue.nullable()).optional(),
+};
+const revision = { id: taskId, expected_revision: z.number().int().positive().safe() };
 
-if (authorized(["notes:write"])) server.registerTool("update_task", {
-  title: "Update task status",
-  description: "Set a task status using its content_revision from list_tasks as expected_revision. Read again on conflict.",
-  inputSchema: z.object({
-    id: z.string().uuid(), status: z.string().trim().min(1).max(200).regex(/^[^\r\n]+$/),
-    expected_revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
-  }).strict(),
-  annotations: MUTATING,
-}, ({ id, status, expected_revision }) => {
-  try {
-    return ok(updateTaskStatus(id, status, expected_revision));
-  } catch (error) {
-    return fail(error instanceof NoteInputError ? error.message : "Could not update task.");
-  }
-});
+function taskResult(operation: () => object) {
+  try { return ok(operation()); }
+  catch (error) { return fail(error instanceof NoteInputError && authorized(["notes:read"]) ? error.message : "Task operation failed."); }
+}
+
+if (authorized(["notes:read"])) {
+  server.registerTool("list_projects", {
+    title: "List projects", description: "Page through active task pages by folder and title.",
+    inputSchema: z.object(page).strict(), annotations: READ_ONLY,
+  }, ({ limit, offset }) => taskResult(() => projectPage(limit, offset)));
+
+  server.registerTool("get_project", {
+    title: "Get project", description: "Read the project's workflow, exact statuses, completion groups and typed fields.",
+    inputSchema: z.object({ id: taskId }).strict(), annotations: READ_ONLY,
+  }, ({ id }) => taskResult(() => {
+    const project = getProject(id);
+    if (!project) throw new NoteInputError("Project not found.", 404);
+    return { ...project, statuses: taskStatuses(project, getPropertyDefs()) };
+  }));
+
+  server.registerTool("list_tasks", {
+    title: "List tasks",
+    description: "Omit project_id for all tasks or use null for Inbox. Match exact status, status_group, priority, completed, inclusive date overlap and exact field values. Use content_revision for edits.",
+    inputSchema: z.object({ ...taskFilters, ...page }).strict(), annotations: READ_ONLY,
+  }, ({ project_id, limit, offset, status, status_group, ...filters }) =>
+    taskResult(() => listTasks(project_id, limit, offset, { ...filters, exactStatus: status, group: status_group })));
+
+  server.registerTool("get_task", {
+    title: "Get task", description: "Read current task properties and revision. Use read_note with the same ID for Markdown.",
+    inputSchema: z.object({ id: taskId }).strict(), annotations: READ_ONLY,
+  }, ({ id }) => taskResult(() => getTask(id)));
+
+  server.registerTool("get_task_overview", {
+    title: "Get task overview",
+    description: "Count filtered tasks, completed, unfinished, overdue, due today and upcoming (next six days). Pass today in your local YYYY-MM-DD.",
+    inputSchema: z.object({ ...taskFilters, today: day }).strict(), annotations: READ_ONLY,
+  }, ({ today, status, status_group, ...filters }) =>
+    taskResult(() => taskOverview({ ...filters, exactStatus: status, group: status_group }, today)));
+}
+
+if (authorized(["notes:write"])) {
+  server.registerTool("create_task", {
+    title: "Create task", description: "Create a task in Tasks/ by default. Omit project_id for Inbox. Status defaults to the first workflow choice.",
+    inputSchema: z.object({ title: label, folder: z.string().max(512).optional(), ...changes, project_id: taskId.nullable().optional() }).strict(), annotations: MUTATING,
+  }, (args) => taskResult(() => saveTask(args)));
+
+  server.registerTool("update_task", {
+    title: "Update task", description: "Patch task details using the current content_revision as expected_revision. Read again on conflict. Null clears a date, priority or project field.",
+    inputSchema: z.object({ ...revision, ...changes }).strict(), annotations: MUTATING,
+  }, (args) => taskResult(() => saveTask(args)));
+
+  server.registerTool("move_task", {
+    title: "Move task", description: "Reassign a task by project_id (null for Inbox), keeping the note in its current folder. Supply a compatible status and destination fields when needed. Null clears an incompatible field.",
+    inputSchema: z.object({ ...revision, project_id: taskId.nullable(), status: changes.status, fields: changes.fields }).strict(),
+    annotations: MUTATING,
+  }, (args) => taskResult(() => saveTask(args)));
+}
 
 if (authorized(["notes:read"])) server.registerTool("list_notes", {
   title: "List notes",

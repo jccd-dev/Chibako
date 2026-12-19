@@ -178,10 +178,14 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
     window.dispatchEvent(new CustomEvent("chibako:links-open", { detail: showLinks }));
   }, [showLinks]);
   useEffect(() => {
-    const toggle = () => setShowLinks((v) => !v);
+    const toggle = () => {
+      setShowLinks(!showLinks);
+      // Only the docked panel is remembered; on narrow screens it is a sheet opened on demand.
+      if (wideLinks) try { localStorage.setItem("chibako_note_details", showLinks ? "hide" : "show"); } catch {}
+    };
     window.addEventListener("chibako:toggle-links", toggle);
     return () => window.removeEventListener("chibako:toggle-links", toggle);
-  }, []);
+  }, [showLinks, wideLinks]);
   const [createModal, setCreateModal] = useState<string | null>(null);
   const [createFolder, setCreateFolder] = useState("");
   const [addingProp, setAddingProp] = useState(false);
@@ -851,7 +855,9 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
     const media = matchMedia("(min-width: 1024px)");
     const update = () => {
       setWideLinks(media.matches);
-      setShowLinks(media.matches);
+      let hidden = false;
+      try { hidden = localStorage.getItem("chibako_note_details") === "hide"; } catch {}
+      setShowLinks(media.matches && !hidden);
     };
     update();
     media.addEventListener("change", update);

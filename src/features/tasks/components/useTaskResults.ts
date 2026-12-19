@@ -14,9 +14,10 @@ interface Results {
   tasks: TaskResult[];
   more: boolean;
   counts?: TaskCounts;
+  folders?: string[];
 }
 
-/** Fetches the first `count` rows in pages of at most 100, with column counts on the first page when asked. */
+/** Fetches the first `count` rows in pages of at most 100, with column counts and task folders on the first page when asked. */
 async function loadRows(params: TaskParams, count: number, withCounts: boolean, signal: AbortSignal): Promise<Results> {
   const result: Results = { tasks: [], more: true };
   while (result.more && result.tasks.length < count) {
@@ -32,6 +33,7 @@ async function loadRows(params: TaskParams, count: number, withCounts: boolean, 
     result.tasks.push(...page.tasks);
     result.more = page.more;
     result.counts ??= page.counts;
+    result.folders ??= page.folders;
   }
   return result;
 }
@@ -42,26 +44,36 @@ async function loadRows(params: TaskParams, count: number, withCounts: boolean, 
  */
 export function useTaskResults(params: TaskParams, pageSize: number, refreshKey: number, withCounts = false) {
   const key = JSON.stringify(params);
-  const [state, setState] = useState<Results & { key: string; error: boolean }>();
+  const [state, setState] = useState<Results & { key: string; refreshKey: number; error: boolean }>();
   const capacity = useRef({ key, count: pageSize });
   const request = useRef<AbortController | null>(null);
   const [reload, setReload] = useState(0);
 
-  const start = useCallback((count: number) => {
+  const start = useCallback((count: number, targetRefresh: number) => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     capacity.current = { key, count };
     return loadRows(JSON.parse(key), count, withCounts, controller.signal).then(
-      (page) => setState({ key, ...page, error: false }),
+      (page) => setState({ key, refreshKey: targetRefresh, ...page, error: false }),
       () => {
-        if (!controller.signal.aborted) setState((current) => ({ key, tasks: current?.key === key ? current.tasks : [], more: false, error: true }));
+        if (!controller.signal.aborted) {
+          setState((current) => ({
+            key,
+            refreshKey: current?.key === key ? current.refreshKey : -1,
+            tasks: current?.key === key ? current.tasks : [],
+            more: false,
+            counts: current?.key === key ? current.counts : undefined,
+            folders: current?.folders,
+            error: true,
+          }));
+        }
       },
     );
   }, [key, withCounts]);
 
   useEffect(() => {
-    void start(capacity.current.key === key ? Math.max(pageSize, capacity.current.count) : pageSize);
+    void start(capacity.current.key === key ? Math.max(pageSize, capacity.current.count) : pageSize, refreshKey);
   }, [start, key, pageSize, refreshKey, reload]);
 
   useEffect(() => {
@@ -80,9 +92,12 @@ export function useTaskResults(params: TaskParams, pageSize: number, refreshKey:
     tasks: current?.tasks ?? [],
     more: Boolean(current?.more),
     counts: current?.counts,
+    // Folders ignore the filters, so the last list holds while a filtered query loads.
+    folders: state?.folders,
     loading: !current,
     error: Boolean(current?.error),
-    loadMore: () => void start(capacity.current.count + pageSize),
+    loadedRefresh: current?.refreshKey ?? -1,
+    loadMore: () => void start(capacity.current.count + pageSize, refreshKey),
     retry: () => setReload((n) => n + 1),
   };
 }

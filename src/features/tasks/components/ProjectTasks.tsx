@@ -2,13 +2,23 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { IconAdjustmentsHorizontal, IconCalendar, IconExternalLink } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import type { PropertyDef } from "@/lib/property-types";
 import type { ProjectChoice } from "../projects";
 import { ProjectWorkflowDialog } from "./ProjectWorkflowDialog";
-import { TaskWorkspace } from "./TaskWorkspace";
+import { TaskWorkspace, type WorkspaceFilters } from "./TaskWorkspace";
 
 type Page = { enabled: false } | { enabled: true; project: ProjectChoice };
+
+const EMBEDDED_INITIAL: WorkspaceFilters = {
+  folder: "",
+  status: [],
+  priority: [],
+  sort: "title",
+  dir: "asc",
+  layout: "table",
+};
 
 export function ProjectTasks({ projectId, defs = [] }: { projectId: string; defs?: PropertyDef[] }) {
   const [page, setPage] = useState<Page>();
@@ -36,28 +46,68 @@ export function ProjectTasks({ projectId, defs = [] }: { projectId: string; defs
     };
   }, [projectId, refresh]);
 
-  if (failed) return <Button size="sm" variant="ghost" onClick={reload}>Retry loading tasks</Button>;
+  if (failed) {
+    return (
+      <div role="alert" className="my-4 flex items-center gap-3 border-t border-border/50 pt-3 text-xs text-muted-foreground">
+        <span>Could not load project tasks.</span>
+        <Button size="sm" variant="outline" onClick={reload}>Retry loading tasks</Button>
+      </div>
+    );
+  }
   if (!page?.enabled) return null;
+
   return (
-    <section aria-label="Project tasks" className="my-3 flex max-h-[36rem] flex-col">
+    <section
+      aria-label="Project tasks"
+      className="my-5 flex min-w-0 flex-col border-t border-border/50 pt-4"
+    >
       <TaskWorkspace
-        key={page.project.revision}
         base={{ view: "all", project: projectId }}
         projects={[page.project]}
         defs={defs}
-        initial={{ folder: "", status: [], priority: [], sort: "title", dir: "asc", layout: "table" }}
+        embedded
+        initial={EMBEDDED_INITIAL}
+        onProjectUpdated={(updated) => setPage({ enabled: true, project: updated })}
         title={(
-          <>
-            <h2 className="text-sm font-semibold">Project tasks</h2>
-            <Link className="text-xs hover:underline" href={`/app/tasks?project=${projectId}`}>Open in Tasks</Link>
-            <Link className="text-xs hover:underline" href={`/app/calendar?project=${projectId}`}>Open in Calendar</Link>
-            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>Workflow</Button>
-          </>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h2 className="text-sm font-semibold tracking-tight text-foreground">Project tasks</h2>
+            <Link
+              className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground hover:underline"
+              href={`/app/tasks?project=${projectId}`}
+            >
+              <IconExternalLink className="size-3.5" aria-hidden="true" />
+              Open in Tasks
+            </Link>
+            <Link
+              className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground hover:underline"
+              href={`/app/calendar?project=${projectId}`}
+            >
+              <IconCalendar className="size-3.5" aria-hidden="true" />
+              Open in Calendar
+            </Link>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 gap-1.5 rounded-lg bg-[var(--task-tray)] px-2.5 text-xs text-muted-foreground hover:text-foreground"
+              onClick={() => setEditing(true)}
+            >
+              <IconAdjustmentsHorizontal className="size-3.5" aria-hidden="true" />
+              Workflow
+            </Button>
+          </div>
         )}
       />
       {editing && (
-        <ProjectWorkflowDialog project={page.project} defs={defs} onClose={() => setEditing(false)}
-          onSaved={() => { setEditing(false); reload(); }} />
+        <ProjectWorkflowDialog
+          project={page.project}
+          defs={defs}
+          onClose={() => setEditing(false)}
+          onSaved={(updated) => {
+            setEditing(false);
+            setPage({ enabled: true, project: updated });
+            reload();
+          }}
+        />
       )}
     </section>
   );
