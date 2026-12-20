@@ -27107,7 +27107,7 @@ var memoryWriteSchema = external_exports.object({
 }).strict();
 var memoryReadSchema = memoryWriteSchema.pick({ project: true, role: true, subject: true, session_id: true });
 var sessionIdentity = external_exports.object({
-  runtime: external_exports.enum(["codex", "claude", "hermes"]),
+  runtime: external_exports.enum(["codex", "claude", "hermes", "antigravity", "gemini"]),
   session_id: identity,
   project: projectSchema.optional(),
   // A runtime-side hash of the host thread; sessions sharing it resume one checkpoint.
@@ -27391,7 +27391,7 @@ function sumCost(all) {
 var defaultThresholds = { user_turns: 12, tool_calls: 40 };
 var profileSchema = external_exports.object({
   version: external_exports.literal(1),
-  runtime: external_exports.enum(["codex", "claude", "hermes"]),
+  runtime: external_exports.enum(["codex", "claude", "hermes", "antigravity", "gemini"]),
   name: external_exports.string(),
   endpoint: external_exports.string(),
   api_key: external_exports.string(),
@@ -27736,6 +27736,7 @@ async function inspectMemoryState(options) {
 async function runMemoryEvent(options) {
   if (!options.enabled) return {};
   const { runtime, input: input2, directory, call } = options;
+  if (input2.hook_event_name === "Noop") return {};
   if (input2.subagent) {
     if (options.stage !== void 0) throw new MemoryClientError("Memory cannot be staged from a subagent session. Stage from the parent session.");
     return {};
@@ -27824,10 +27825,11 @@ async function runMemoryEvent(options) {
       countCheckpointRequest(state.stats);
       return `Memory checkpoint due. Default to {"skip": "reason"} if nothing non-derivable was learned and no unfinished handoff needs continuity. Only save what cannot be looked up from code/git/docs (no paths, diffs, logs, or commands): {"checkpoint": {"title": "<label>", "content": "open blocker/next step, decisions & rejected approaches (why), external context (<=4000 chars)"}, "now_line": "<=140 chars next action"}. Done: {"finish": {}} (optional retain). Existing note: read memory_session action read first, pass "expected_revision". Stop is not completion. Stage: ${options.stageCommand || "see integrations/agent-memory/README.md"}.`;
     };
-    const promptOnly = (runtime === "codex" || runtime === "claude") && Boolean(options.promptRequests);
+    const promptOnly = runtime !== "hermes" && Boolean(options.promptRequests);
+    const toolPromptRequests = (runtime === "codex" || runtime === "claude") && Boolean(options.promptRequests);
     if (event === "PostToolUse") {
       state.tools++;
-      const context2 = promptOnly && !state.pending && !state.dueRequested && due() ? await dueNote() : void 0;
+      const context2 = toolPromptRequests && !state.pending && !state.dueRequested && due() ? await dueNote() : void 0;
       await save();
       return context2 ? { context: context2 } : {};
     }
@@ -33106,7 +33108,7 @@ function assertOwned(current, previous) {
   if (current !== null && (!previous || digest(current) !== previous.host.digest)) throw new MemoryClientError("The chibako-memory connection already exists or was changed outside setup. Review it before replacing/removing it.");
   if (current === null && previous?.host.digest) throw new MemoryClientError("Managed connection was removed outside setup; review it before reconfiguring.");
 }
-var manualHook = /scripts\/agent-memory|integrations\/agent-memory|memory\.mjs[^\n]*\b(?:codex|claude|hermes)\b/;
+var manualHook = /scripts\/agent-memory|integrations\/agent-memory|memory\.mjs[^\n]*\b(?:codex|claude|hermes|antigravity|gemini)\b/;
 
 // scripts/memory/setup.ts
 async function inspectConnection(call, expected) {
@@ -33348,7 +33350,7 @@ var stageInputSchema = external_exports.object({
   prompt: external_exports.string().optional(),
   stop_hook_active: external_exports.boolean().optional()
 }).passthrough();
-var usage = `Usage: memory.mjs <codex|claude|hermes> [hook|stage|inspect|setup|status|doctor|pause|resume|disconnect] [--profile <name>] [--profile-dir <absolute path>] [--session <id>]
+var usage = `Usage: memory.mjs <codex|claude|hermes|antigravity|gemini> [hook|stage|inspect|setup|status|doctor|pause|resume|disconnect] [--profile <name>] [--profile-dir <absolute path>] [--session <id>]
   hook     read a host hook event on stdin
   stage    read {"checkpoint"|"finish"|"skip"|"continue": ...} on stdin; expected_revision may sit inside it or beside it
   inspect  show this session's pending checkpoint and latest receipt (needs --session; read-only, offline)
@@ -33403,6 +33405,10 @@ async function runMemoryCli(host, argv = process.argv.slice(2)) {
       staged = external_exports.object({ checkpoint: external_exports.unknown().optional(), finish: external_exports.unknown().optional(), now_line: external_exports.unknown().optional(), skip: external_exports.unknown().optional(), continue: external_exports.unknown().optional(), replaces_request_id: external_exports.unknown().optional(), expected_revision: external_exports.unknown().optional() }).parse(payload);
       input2 = stageInputSchema.parse(args.values.session ? { ...external_exports.record(external_exports.string(), external_exports.unknown()).parse(payload), session_id: args.values.session, hook_event_name: "Checkpoint" } : payload);
     } else input2 = host.hookInput(payload);
+    if (input2.hook_event_name === "Noop") {
+      process.stdout.write("{}\n");
+      return;
+    }
     countingOnly = action === "hook" && input2.hook_event_name === "PostToolUse";
     const connection = connectMemory(profile?.endpoint || process.env.CHIBAKO_MEMORY_MCP_URL || "", profile?.api_key || process.env.CHIBAKO_MEMORY_API_KEY || "", profile?.principal_id, profile?.area);
     const stateDirectory = profile ? path7.join(directory, "state") : process.env.CHIBAKO_MEMORY_STATE_DIR || "";
