@@ -15,6 +15,7 @@ const hookSchema = z.object({
 
 export const claude: HostAdapter = {
   runtime: "claude",
+  promptRequests: true,
   home: () => process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"),
   configPath: () => path.join(process.env.CLAUDE_CONFIG_DIR || homedir(), ".claude.json"),
   renderConfig(original, endpoint, key, previous, remove = false) {
@@ -34,10 +35,10 @@ export const claude: HostAdapter = {
     const { agent_id, ...input } = hookSchema.parse(payload);
     return { ...input, ...(agent_id ? { subagent: true } : {}) };
   },
-  hookOutput(input, { context, request, warning }) {
+  hookOutput(input, { context, warning }) {
     return {
-      ...(request ? { decision: "block", reason: request } : {}),
-      ...(context ? { hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: context } } : {}),
+      ...(context && ["SessionStart", "UserPromptSubmit", "PostToolUse"].includes(input.hook_event_name)
+        ? { hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: context } } : {}),
       ...(warning ? { systemMessage: warning } : {}),
     };
   },

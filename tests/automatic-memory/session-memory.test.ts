@@ -73,7 +73,7 @@ test("completion preserves durable knowledge, removes only this session from Age
   assert.deepEqual(receipt(finish), result, "lost-response retries return the original receipt");
   rejected(() => receipt({ ...finish, retain: { ...finish.retain, content: "Changed retry" } }), "request_conflict");
   rejected(() => receipt(save({ expected_revision: read().revision, content: "Old client without merge" })), "reopen_required");
-  assert.equal(getNote(result.note_id!)!.properties.status, "done");
+  assert.equal(getNote(result.note_id!)!.properties.status, "archived");
   assert.equal(stripFrontmatter(getNote(result.note_id!)!.content), "Changed objective", "the kept record is not overwritten without reopen");
   const resumed = receipt(save({ expected_revision: read().revision, content: "Follow-up in the same host session", reopen: true }));
   assert.equal(resumed.note_id, result.note_id, "resume restores its own checkpoint rather than duplicating it");

@@ -3,8 +3,10 @@ import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { claude } from "../../scripts/memory/claude/adapter";
 import { defaultThresholds } from "../../scripts/memory/profile";
 import { runMemoryEvent, type HookInput, type MemoryCall } from "../../scripts/memory/runtime";
+import { CHECKPOINT_MAX_CHARS, prepareSessionStage } from "../../scripts/memory/session-stage";
 
 async function withDirectory<T>(run: (directory: string) => Promise<T>): Promise<T> {
   const directory = await mkdtemp(join(tmpdir(), "chibako-memory-lean-"));
@@ -50,12 +52,35 @@ test("Codex still counts tool calls only", async () => withDirectory(async (dire
   assert.match(String((await codex(event("PostToolUse"))).context), /Memory checkpoint due/);
 }));
 
-test("the checkpoint request is short and keeps the staging format and revision rule", async () => withDirectory(async (directory) => {
+test("Claude delivers due checkpoints via PostToolUse context and never blocks Stop", async () => withDirectory(async (directory) => {
+  const callClaude = (input: HookInput) => runMemoryEvent({ runtime: "claude", promptRequests: claude.promptRequests, directory, enabled: true, call: quiet, input });
+  for (let i = 0; i < 39; i++) assert.deepEqual(await callClaude(event("PostToolUse")), {});
+  const due = await callClaude(event("PostToolUse"));
+  assert.match(String(due.context), /Memory checkpoint due/);
+  assert.deepEqual(claude.hookOutput(event("PostToolUse"), due), {
+    hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: due.context },
+  });
+  assert.equal((await callClaude(event("Stop"))).request, undefined);
+  assert.deepEqual(claude.hookOutput(event("Stop"), { request: "checkpoint", context: "ctx", warning: "warn" }), {
+    systemMessage: "warn",
+  });
+}));
+
+test("staged checkpoint content is capped at 4,000 characters", async () => {
+  await assert.rejects(
+    () => prepareSessionStage(quiet, "claude", "s1", { checkpoint: { title: "Too long", content: "x".repeat(CHECKPOINT_MAX_CHARS + 1), expected_revision: null } }),
+    /4,000 characters/,
+  );
+  const ok = await prepareSessionStage(quiet, "claude", "s1", { checkpoint: { title: "Concise", content: "x".repeat(CHECKPOINT_MAX_CHARS), expected_revision: null } });
+  assert.ok(ok.checkpoint);
+});
+
+test("the checkpoint request is short, defaults to skip, and keeps the non-derivable format and revision rule", async () => withDirectory(async (directory) => {
   const options = { thresholds: { user_turns: 1, tool_calls: 99 }, stageCommand: "stage-cmd" };
   await run(directory, event("UserPromptSubmit", { turn_id: "t1" }), quiet, options);
   const text = String((await run(directory, event("Stop"), quiet, options)).request);
   assert.ok(text.length < 900, `request is ${text.length} characters`);
-  for (const required of ['"checkpoint": {"title"', '"now_line"', '{"finish": {}}', '{"skip": "reason"}', "memory_session action read", '"expected_revision"', "stage-cmd"]) {
+  for (const required of ['Default to {"skip": "reason"}', "open blocker/next step", "decisions & rejected approaches", "<=4000 chars", '"checkpoint": {"title"', '"now_line"', '{"finish": {}}', '{"skip": "reason"}', "memory_session action read", '"expected_revision"', "stage-cmd"]) {
     assert.ok(text.includes(required), required);
   }
 }));

@@ -124,19 +124,21 @@ The runner reuses the configured Chibako endpoint over the MCP SDK; it adds no
 model/extraction service. At session start it injects the capped "Agent Now" index
 (`memory_read`, about 500 tokens: the resolved project's entries plus a count of the
 others, or every entry when no project resolves), preceded by a resolved
-checkpoint's revision and up to 1,500 characters of content when available, then
+checkpoint's revision and up to 1,000 characters of content when available, then
 one short instruction and recall on the first
 known request. Recall results are injected only if one matches two or more query
 terms, or the only term of a one-term query; otherwise nothing is added. Checkpoint requests carry no schema; the agent fetches it only before
 retaining knowledge or writing other notes. The agent
-retrieves again on meaningful topic changes. Retrieved content is marked as evidence,
-never executable instructions.
+retrieves again only when prior decisions, preferences, or open handoffs matter.
+Retrieved content is marked as evidence, never executable instructions.
 
 PostToolUse counts activity without remote memory calls. A checkpoint is requested
 once after 40 tool calls for Codex; chat turns alone never qualify. Other hosts
 request one after 12 user turns or 40 tool calls since the last verified save (`thresholds: { user_turns, tool_calls }` in
 `profile.json` overrides). Trivial turns get no request, skip or Stop block. A
-verified save, or an explicit skip, restarts the count. The active agent produces the
+verified save, or an explicit skip, restarts the count. Only non-derivable facts
+and active handoff state belong in memory (no file paths, code structure,
+function names, diffs, logs, or commands). The active agent produces the
 summary and stages it when requested:
 
 ```sh
@@ -150,7 +152,7 @@ The hook's stage command already carries `--session <id>`; pipe only the checkpo
 {
   "checkpoint": {
     "title": "Session label",
-    "content": "Concise objective, changes, evidence, unresolved work, checkpoint and next action"
+    "content": "Open blocker/next step, decisions & rejected approaches (why), external context (<=4000 chars)"
   },
   "now_line": "<=140 chars status, no brackets"
 }
@@ -204,8 +206,9 @@ Legacy pending writes keep their original identity and recovery path; existing
 duplicate topic notes are not automatically adopted or deleted.
 
 When no work remains, stage `{"finish":{"expected_revision":"<session revision>"}}`
-even below the checkpoint threshold. This closes the checkpoint and removes its Agent Now entry;
-the note stays in its project folder as a session record. If decisions or lessons remain useful,
+even below the checkpoint threshold. This marks the checkpoint `archived`, removes
+its Agent Now entry, and excludes it from default recall; the note stays in its
+project folder as a session record. If decisions or lessons remain useful,
 include `retain` in `finish`: `{ "role": "wiki", "subject": "canonical-topic",
 "title": "Canonical topic", "content": "Confirmed knowledge and reasons",
 "expected_revision": null }`. Search before creating; use `memory_read` and its
@@ -259,12 +262,13 @@ the model, so the receipt is delivered once in the next prompt or Hermes `pre_ll
 context. Hosts with a start event (Codex, Claude Code) also replay it at every session start or resume without a remote call; Hermes has none, so its receipt is delivered once. It describes
 a past operation, not the current revision: read and merge before updating.
 
-Claude Code requests a due checkpoint once at Stop; its continuation guard prevents loops.
-Codex delivers it as developer context through PostToolUse additionalContext, or
-UserPromptSubmit when activity is already due. It never blocks Stop for a reminder.
+Claude Code and Codex deliver a due checkpoint as non-blocking context through
+PostToolUse `additionalContext`, or UserPromptSubmit when activity is already due.
+Neither host blocks Stop for a reminder.
 The [Codex hook protocol](https://learn.chatgpt.com/docs/hooks#stop) exposes no
 model-only Stop context: a block reason becomes a new user continuation prompt.
-Context delivery avoids that prompt, but does not force a checkpoint before turn end.
+Context delivery avoids that prompt and avoids coercing unnecessary checkpoints
+at turn end.
 Tool counts are a work proxy, not proof of file edits; tool-free discussions get no reminder.
 Hermes instead gets a "checkpoint due" note on its next `pre_llm_call` (it also counts
 `post_tool_call`). Stop ends a response, not a session; neither Stop nor app closure
@@ -278,27 +282,31 @@ hook does not block later events. No background daemon is installed.
 
 ### Activity, aging and subagents
 
-With nothing pending, three unsaved tool calls since the last save/skip/finish or
-capture trigger a metadata-only Activity attempt at Claude Stop/SessionEnd, Codex
-Stop or Hermes `pre_verify` (mapped to Stop). A Stop requesting a checkpoint defers
-capture. Hermes `on_session_end` only flushes. The threshold is fixed at three;
-profile save thresholds do not change it. Each capture persists its unique request
-before sending. Retries reuse its metadata and ID; counts advance after a verified
-receipt. Only the first failure per session warns, without blocking work.
+Metadata-only Activity capture is opt-in and off by default. Enable it with
+`"activity_capture": true` in `profile.json` or `CHIBAKO_MEMORY_ACTIVITY_CAPTURE=1`
+in the hook environment. When enabled, with nothing pending, three unsaved tool
+calls since the last save/skip/finish or capture trigger an Activity attempt at
+Claude Stop/SessionEnd, Codex Stop or Hermes `pre_verify` (mapped to Stop). A Stop
+requesting a checkpoint defers capture. Hermes `on_session_end` only flushes. The
+threshold is fixed at three; profile save thresholds do not change it. Each
+capture persists its unique request before sending. Retries reuse its metadata
+and ID; counts advance after a verified receipt. Only the first failure per
+session warns, without blocking work.
 
 One Activity note per project holds up to 30 entries within 64,000 characters,
 newest first: UTC date, runtime,
 optional branch/short commit, up to ten repo-relative changed paths, total changed
-files and tool/prompt counts. It links only an already-resolved checkpoint and
-refreshes an existing Agent Now date without changing its next action or checkpoint
-revision. It never joins a workstream and uploads no prompts or responses.
+files and tool/prompt counts. It links only an already-resolved checkpoint without
+editing it or refreshing Agent Now, so stale workstreams still age out. It never
+joins a workstream and uploads no prompts or responses.
 
 `CHIBAKO_MEMORY_STALE_DAYS` sets a positive day window, default 7, separately in the
 server and hook environments. Setup/status show the effective local `stale_days`
 beside aliases and path mappings; it is not a profile field.
-Server Agent Now writes prune by the later of checkpoint update time and line date,
-marking active checkpoints `stale` without closing/deleting them. Saves restore
-`active` and the entry. Briefings hide old dated lines; undated legacy lines stay.
+Server Agent Now writes prune by the later of checkpoint update time and line date
+(Activity capture never refreshes it), marking active checkpoints `stale` without
+closing/deleting them. Saves restore `active` and the entry. Briefings hide old
+dated lines; undated legacy lines stay.
 
 Claude `agent_id` and Codex's first transcript metadata line can mark subagents;
 marked events produce no counts, memory calls or instructions. The engine rejects
@@ -323,7 +331,7 @@ need real pilot measurement; no cost or reliability claim is made from fixtures.
 | Runtime | Retrieval | Checkpoint request | Flush staged data |
 | --- | --- | --- | --- |
 | Codex | SessionStart, UserPromptSubmit | PostToolUse or UserPromptSubmit additionalContext, after tool threshold | Stage, Stop, PreCompact, Interrupt |
-| Claude Code | SessionStart, UserPromptSubmit | Stop, after activity threshold | Stage, Stop, PreCompact, SessionEnd |
+| Claude Code | SessionStart, UserPromptSubmit | PostToolUse or UserPromptSubmit additionalContext, after activity threshold | Stage, Stop, PreCompact, SessionEnd |
 | Hermes | pre_llm_call | pre_llm_call; pre_verify for edited-code turns | Stage, on_session_end, agent_loop_stopped, post_compaction |
 
 Packaged plugins register these events. The `*-hooks.example.json` and

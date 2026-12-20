@@ -21,10 +21,17 @@ flowchart LR
     I --> A
 ```
 
-The chat itself is not copied into Chibako. Reusable knowledge comes from saved
-notes and Fact notes; hooks can also save a bounded metadata-only Activity
-record. A later chat can access it when its MCP connection points to the same
-`brain.db` vault.
+The chat itself is not copied into Chibako. Memory should only hold what an
+agent cannot look up again: user preferences and working style, why decisions
+were made and which approaches were rejected (dead ends), external constraints
+outside the repository, and active unfinished handoff state. Do not save
+derivable facts such as file paths, code structure, function names, git commit
+or diff summaries, test output logs, build commands, or anything already in code,
+README, ADRs, or git history.
+
+Reusable knowledge comes from saved notes and Fact notes; hooks can also save a
+bounded metadata-only Activity record when explicitly opted in. A later chat can
+access it when its MCP connection points to the same `brain.db` vault.
 
 The three stored forms have different jobs:
 
@@ -96,7 +103,7 @@ while keeping its cost low:
   revision. For a staged conflict, omit `request_id` and include the pending
   `replaces_request_id` supplied by recovery. A successful match can reopen a
   finished workstream. A title collision with an ordinary Note still needs a new title.
-- **Session start:** a linked checkpoint's revision and up to 1,500 characters of
+- **Session start:** a linked checkpoint's revision and up to 1,000 characters of
   content can precede the capped Agent Now read (about 500 tokens): with a
   resolved project it lists that project's entries and a count of the other active
   entries, otherwise every entry. Read the note by title for the rest; a direct MCP session read without
@@ -107,8 +114,11 @@ while keeping its cost low:
   retention or general Note writes.
 - **Save gate:** defaults are 40 tool calls for Codex (chat turns alone never
   qualify), or 12 user turns or 40 tool calls for other hosts. Profile thresholds
-  can override those counts. One reminder requests a checkpoint; save/skip/finish
-  resets the counts. Task changes update the same session checkpoint.
+  can override those counts. One reminder requests a checkpoint (non-blocking
+  context on Claude Code and Codex; `Stop` never blocks either host), defaulting
+  to `{"skip": "reason"}` when nothing non-derivable changed. Staged checkpoints
+  are capped at 4,000 characters. Save/skip/finish resets the counts. Task
+  changes update the same session checkpoint.
 - **Shared handoffs:** explicitly stage `{"continue":{"title":"<entry title>"}}`
   to join a known checkpoint, including one in another thread. Read and merge its
   returned content/revision. A session with another active checkpoint must finish
@@ -117,8 +127,11 @@ while keeping its cost low:
   first: `- [[Agent Memory/project/Title]] (project) — next action · YYYY-MM-DD`.
   Entries use folder-qualified links; older plain links still parse. Earlier per-project
   Now indexes are folded into it on the next save; fully migrated ones go to Trash.
-- **Activity capture:** hooks record metadata when at least three tool calls have
-  accumulated since the last save, skip, finish or capture and nothing is pending.
+- **Activity capture:** opt-in only (off by default; enable with
+  `"activity_capture": true` in `profile.json` or
+  `CHIBAKO_MEMORY_ACTIVITY_CAPTURE=1`). When enabled, hooks record metadata when
+  at least three tool calls have accumulated since the last save, skip, finish or
+  capture and nothing is pending.
   Claude captures at Stop and SessionEnd, Codex at Stop, and Hermes at `pre_verify`
   (mapped to Stop). A Stop asking for a checkpoint defers capture. SessionEnd also
   flushes pending data and never finishes a checkpoint; Hermes `on_session_end`
@@ -132,15 +145,16 @@ while keeping its cost low:
   optional branch/short commit, up to ten repo-relative changed paths, total changed
   files, and tool/prompt counts. No prompts, responses or transcript content are
   uploaded. Outside git, only runtime/date/count metadata remains. Capture links
-  an already-resolved checkpoint, refreshes its existing Agent Now date, and
-  preserves its next action and checkpoint revision. It never joins a workstream.
+  an already-resolved checkpoint without editing it or refreshing Agent Now, so
+  stale workstreams still age out. It never joins a workstream.
   Each capture persists its unique request before sending; failures retry the same
   metadata and ID. Counts advance after a verified receipt; the first failure per
   session warns without blocking work.
-- **Kept records:** finish closes the checkpoint and removes its Agent Now line;
-  the note remains and can be continued. Stop or app closure is not completion.
-  Automatic memory never deletes checkpoints. Use the explicit-only
-  `chibako-memory-cleanup` skill for authorized removal.
+- **Kept records:** finish marks the checkpoint `archived`, removes its Agent Now
+  line, and excludes it from default `recall`; the note remains and can be
+  continued. Stop or app closure is not completion. Automatic memory never deletes
+  checkpoints. Use the explicit-only `chibako-memory-cleanup` skill for authorized
+  removal.
 
 ### Project resolution and private profile maps
 
@@ -187,7 +201,7 @@ verified activity captures. They are numbers kept in the private per-session sta
 files on the device, never content, and a counter failure never fails a hook.
 
 On Agent Now writes, the server ages entries by the later of checkpoint update
-time and the line's UTC date, so Activity can keep an entry fresh. Old entries
+time and the line's UTC date (Activity capture never refreshes it). Old entries
 drop out; only checkpoints with `status: active` become `status: stale`. They stay
 open and a later save restores `active` and the index entry. The runtime also
 hides old dated lines from briefings before the server next writes the index.
@@ -286,11 +300,11 @@ Evidence in the implementation:
   has a segment equal to the project rank higher; none are added or removed.
   It must be a project name as hooks send it (lowercase letters, digits, `.`,
   `_` or `-`, up to 64 characters); REST answers 400 and MCP rejects anything else.
-- Agent Now and Activity notes are left out of Recall (Search and the Note list
-  still show them). Each result has the Note's `status` (`draft`, `active`,
-  `done`, `archived` or `null`). Archived Notes rank below current ones among
-  the top `limit` results but are still found, so an exact match to an old Note
-  is not cut by weaker current ones.
+- Agent Now, Activity notes, and finished checkpoints are left out of Recall
+  (Search and the Note list still show them). Each result has the Note's `status`
+  (`draft`, `current`, `active`, `done`, `archived` or `null`). Archived Notes
+  rank below current ones among the top `limit` results but are still found, so
+  an exact match to an old Note is not cut by weaker current ones.
 - [`ingest_note`](../src/mcp/create-server.ts#L397) combines a note, its outlinks,
   backlinks, and the Knowledge Schema in one MCP call. This saves round trips;
   its full note body can still be large.

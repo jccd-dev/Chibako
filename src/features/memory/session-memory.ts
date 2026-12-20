@@ -58,7 +58,7 @@ const lineDate = (line: string) => /· (\d{4}-\d{2}-\d{2})$/.exec(line)?.[1];
 const inArea = "(folder = ? OR (folder >= ? AND folder < ?))";
 const areaArgs = (area: string) => [area, `${area}/`, `${area}0`];
 
-function updateNow(principal: ApiKeyPrincipal, area: string, project: string | undefined, input: Exclude<SessionMemoryInput, { action: "read" | "continue" }>, title: string): void {
+function updateNow(principal: ApiKeyPrincipal, area: string, project: string | undefined, input: Exclude<SessionMemoryInput, { action: "read" | "continue" | "activity" }>, title: string): void {
   const db = getDb();
   const record = db.prepare("SELECT note_id, folder, title, closed_at FROM memory_records WHERE folder = ? AND role = 'overview' AND subject = ? AND owner_id = 'shared'")
     .get(area, AGENT_NOW.subject) as SessionRecord | undefined;
@@ -78,16 +78,13 @@ function updateNow(principal: ApiKeyPrincipal, area: string, project: string | u
     const tag = memoryProject(area, item.folder);
     return item.content.split("\n").filter(line => line.startsWith("- [[")).map(line => tag ? line.replace("]]", `]] (${tag})`) : line);
   });
-  // Activity keeps the entry and only refreshes its date; save and finish replace or drop it.
   const target = `- [[${memoryFolder(area, project)}/${title}]]`;
   const key = nowKey(target, area);
-  const seen = new Set(input.action === "activity" ? [] : [key]);
+  const seen = new Set([key]);
   const today = new Date().toISOString().slice(0, 10);
-  const refresh = (line: string) => input.action === "activity" && nowKey(line, area) === key ? `${line.replace(/ · \d{4}-\d{2}-\d{2}$/, "")} · ${today}` : line;
   const cutoff = now() - memoryStaleDays() * 86_400;
-  // An entry ages by the later of its checkpoint's last update and its line date (activity refreshes the date); a line with neither stays.
   const entries = [...lines.filter(line => line.startsWith("- [[")), ...migrated].filter(line => !seen.has(nowKey(line, area)) && Boolean(seen.add(nowKey(line, area))))
-    .map(refresh).filter(line => {
+    .filter(line => {
       const { folder, title } = nowTarget(line, area);
       const target = db.prepare(`SELECT note_id, folder, title, closed_at FROM memory_records WHERE ${inArea} AND folder = ? AND role = 'session' AND title = ?`)
         .get(...areaArgs(area), folder, title) as SessionRecord | undefined;
@@ -123,10 +120,11 @@ function updateNow(principal: ApiKeyPrincipal, area: string, project: string | u
 const ACTIVITY = { subject: "Activity", title: "Activity", lines: 30 };
 const activityTitle = (project: string | undefined) => project ? `${ACTIVITY.title} — ${project}` : ACTIVITY.title;
 
-/** Ids of the managed bookkeeping notes (Agent Now and every project's Activity); Recall leaves them out. */
+/** Ids of bookkeeping notes (Agent Now, Activity, and finished checkpoints) excluded from Recall. */
 export function bookkeepingNoteIds(): Set<string> {
-  const rows = getDb().prepare("SELECT note_id FROM memory_records WHERE role = 'overview' AND subject IN (?, ?)")
-    .all(AGENT_NOW.subject, ACTIVITY.subject) as Array<{ note_id: string }>;
+  const rows = getDb().prepare(
+    "SELECT note_id FROM memory_records WHERE (role = 'overview' AND subject IN (?, ?)) OR (role = 'session' AND closed_at IS NOT NULL)"
+  ).all(AGENT_NOW.subject, ACTIVITY.subject) as Array<{ note_id: string }>;
   return new Set(rows.map(row => row.note_id));
 }
 type ActivityInput = Extract<SessionMemoryInput, { action: "activity" }>;
@@ -170,7 +168,7 @@ function currentActivityNote(area: string, project: string | undefined): Note | 
   return note;
 }
 
-/** Writes the Activity line and refreshes the linked checkpoint's Agent Now date; the checkpoint note itself is never edited. */
+/** Writes the Activity line without editing the checkpoint or refreshing Agent Now. */
 function recordActivity(principal: ApiKeyPrincipal, area: string, input: ActivityInput, record: SessionRecord | undefined): SessionMemoryReceipt {
   const note = currentActivityNote(area, input.project);
   const checkpoint = record ? inPlace(record) : null;
@@ -187,7 +185,6 @@ function recordActivity(principal: ApiKeyPrincipal, area: string, input: Activit
     project: input.project, role: "overview", subject: ACTIVITY.subject, session_id: input.session_id, title: note?.title ?? activityTitle(input.project),
     content: `${head}\n\n${entries.join("\n")}\n`, expected_revision: note ? memoryRevision(note) : null,
   });
-  if (record && linked) updateNow(principal, area, memoryProject(area, record.folder), input, record.title);
   return { saved: true, request_id: input.request_id, note_id: written.note_id, revision: written.revision, closed: false, retained_note_id: null, joined: false, title: linked && record ? record.title : null };
 }
 
@@ -334,7 +331,7 @@ export function sessionMemory(principal: ApiKeyPrincipal, raw: unknown):
       if (record && note) {
         // The checkpoint is kept as a session record; owner-invoked cleanup decides what to remove.
         updateNow(principal, area, project, input, record.title);
-        if (note.deleted_at == null) updateNote(note.id, { properties: { status: "done" } });
+        if (note.deleted_at == null) updateNote(note.id, { properties: { status: "archived" } });
         db.prepare("UPDATE memory_records SET closed_at = COALESCE(closed_at, ?) WHERE note_id = ?").run(now(), note.id);
       }
     }
