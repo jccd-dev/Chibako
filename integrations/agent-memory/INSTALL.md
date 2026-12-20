@@ -26,7 +26,7 @@ application, database bindings, tsx and node_modules are not required on the cli
 | Codex | `codex plugin marketplace add jccd-dev/Chibako`, then `codex plugin add chibako@chibako-plugins` or install Chibako through `/plugins`. Review native hook trust through `/hooks`. A compatible Codex CLI on PATH is required for setup's isolated TOML validation. |
 | Claude Code | `/plugin marketplace add jccd-dev/Chibako`, then `/plugin install chibako@chibako-plugins`. Review hook consent in the selected Code environment. |
 | Hermes | `hermes plugins install jccd-dev/Chibako/plugins/hermes`, then enable/review its declared hooks through that profile's normal consent. Do not install the older shell-hook examples alongside it. Actual gateway version support must be confirmed before activation. |
-| Antigravity | Copy `plugins/antigravity` (or the extracted archive) to `<customization-root>/plugins/chibako` (for example `~/.gemini/plugins/chibako` or `.agents/plugins/chibako`), or register it in `plugins.json`. Native Antigravity plugins load root `hooks.json` directly. |
+| Antigravity | Copy `plugins/antigravity` (or the extracted archive) to `<customization-root>/plugins/chibako` (for example `~/.gemini/config/plugins/chibako` or `.agents/plugins/chibako`), or register it in `plugins.json`. Native Antigravity plugins load root `hooks.json` directly. |
 | Gemini CLI | `gemini extensions install /path/to/plugins/gemini` (from a checkout or extracted release archive). Review extension hook consent when prompted. |
 
 To update after a new release:

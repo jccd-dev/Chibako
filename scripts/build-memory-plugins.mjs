@@ -64,7 +64,7 @@ export const targets = {
   antigravity: {
     entries: { memory: "scripts/memory/antigravity/main.ts" },
     pluginRoot: "${PLUGIN_ROOT}",
-    install: "Copy plugins/antigravity to <customization-root>/plugins/chibako (for example ~/.gemini/plugins/chibako or .agents/plugins/chibako), or register it in plugins.json.",
+    install: "Copy plugins/antigravity to <customization-root>/plugins/chibako (for example ~/.gemini/config/plugins/chibako or .agents/plugins/chibako), or register it in plugins.json.",
     instructions: "Antigravity runs plugin hooks from the plugin root with PLUGIN_ROOT and PLUGIN_DATA set. Custom headers support in mcp_config.json and live hook delivery must be verified in a real Antigravity session before relying on automatic capture.\n\n",
     async native(directory, manifest, version) {
       const command = "node ./bin/memory.mjs antigravity";
