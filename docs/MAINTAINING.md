@@ -64,7 +64,11 @@ from `.github/workflows/release.yml`; publishing never deploys a running instanc
 5. Commits the released targets (`chore(plugins): release codex 0.6.1, hermes 0.6.1`)
    as `github-actions[bot]` and pushes without force. That push starts no other
    workflow, so it can't loop or trigger an app release.
-6. Lists every target as unchanged, released or withheld in the run summary. Any
+6. Publishes the root contents of `plugins/gemini/` and `plugins/antigravity/`
+   to the `plugin-gemini` and `plugin-antigravity` branches whenever they differ,
+   so Gemini CLI (`--ref plugin-gemini`) and Antigravity can install directly
+   from GitHub.
+7. Lists every target as unchanged, released or withheld in the run summary. Any
    withheld target fails the run so you notice it.
 
 ## Scenarios
