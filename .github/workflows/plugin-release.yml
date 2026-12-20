@@ -69,6 +69,7 @@ jobs:
           jq -r 'to_entries[] | "- \(.key): \(.value.status) \(.value.version)\(if .value.reason then " (\(.value.reason))" else "" end)"' "$RUNNER_TEMP/plugin-release.json" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Commit and push released targets
+        id: push_main
         run: |
           set -euo pipefail
           released="$(jq -r '[to_entries[] | select(.value.status == "released") | "\(.key) \(.value.version)"] | join(", ")' "$RUNNER_TEMP/plugin-release.json")"
@@ -82,8 +83,37 @@ jobs:
           if git push origin HEAD:main; then
             echo "Released ${released}." >> "$GITHUB_STEP_SUMMARY"
           else
+            echo "main_moved=true" >> "$GITHUB_OUTPUT"
             echo "::notice::main moved during the release; the run for the newer commit releases the plugins."
           fi
+
+      - name: Publish root plugin branches
+        if: steps.push_main.outputs.main_moved != 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for target in gemini antigravity; do
+            status="$(jq -r --arg t "$target" '.[$t].status // ""' "$RUNNER_TEMP/plugin-release.json")"
+            if [[ "$status" == "withheld" ]]; then continue; fi
+            tree="$(git rev-parse "HEAD:plugins/${target}" 2>/dev/null || true)"
+            if [[ -z "$tree" ]]; then continue; fi
+            version="$(jq -r --arg t "$target" '.[$t] // "0.0.0"' plugin-versions.json)"
+            branch="plugin-${target}"
+            parent=""
+            if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+              git fetch --depth=1 origin "refs/heads/${branch}:refs/remotes/origin/${branch}"
+              if [[ "$(git rev-parse "refs/remotes/origin/${branch}^{tree}")" == "$tree" ]]; then continue; fi
+              parent="$(git rev-parse "refs/remotes/origin/${branch}")"
+            fi
+            if [[ -n "$parent" ]]; then
+              commit="$(git commit-tree "$tree" -p "$parent" -m "chore(plugins): publish ${target} ${version}")"
+            else
+              commit="$(git commit-tree "$tree" -m "chore(plugins): publish ${target} ${version}")"
+            fi
+            git push origin "${commit}:refs/heads/${branch}"
+            echo "- Published branch \`${branch}\` (${version})." >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Report withheld targets
         run: |

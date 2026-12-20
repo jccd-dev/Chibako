@@ -64,7 +64,7 @@ export const targets = {
   antigravity: {
     entries: { memory: "scripts/memory/antigravity/main.ts" },
     pluginRoot: "${PLUGIN_ROOT}",
-    install: "Copy plugins/antigravity to <customization-root>/plugins/chibako (for example ~/.gemini/config/plugins/chibako or .agents/plugins/chibako), or register it in plugins.json.",
+    install: "git clone --branch plugin-antigravity --depth 1 https://github.com/jccd-dev/Chibako ~/.gemini/config/plugins/chibako",
     instructions: "Antigravity runs plugin hooks from the plugin root with PLUGIN_ROOT and PLUGIN_DATA set. Custom headers support in mcp_config.json and live hook delivery must be verified in a real Antigravity session before relying on automatic capture.\n\n",
     async native(directory, manifest, version) {
       const command = "node ./bin/memory.mjs antigravity";
@@ -83,7 +83,7 @@ export const targets = {
   gemini: {
     entries: { memory: "scripts/memory/gemini/main.ts" },
     pluginRoot: "${extensionPath}",
-    install: "gemini extensions install /path/to/plugins/gemini",
+    install: "gemini extensions install https://github.com/jccd-dev/Chibako --ref plugin-gemini",
     instructions: "Gemini CLI extension loading and live hook/httpUrl delivery must be verified in a real Gemini CLI session before relying on automatic capture.\n\n",
     async native(directory, manifest, version) {
       const hook = (timeout) => ({ type: "command", command: 'node "${extensionPath}/bin/memory.mjs" gemini', timeout });
