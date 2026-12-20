@@ -27297,7 +27297,9 @@ async function withPrivateLock(file2, operation) {
 // scripts/memory/session-stage.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 var sessionMutationSchema = external_exports.discriminatedUnion("action", [sessionMemorySchema.options[1], sessionMemorySchema.options[2]]);
-var checkpointSchema = memoryWriteSchema.pick({ title: true, content: true }).extend({
+var CHECKPOINT_MAX_CHARS = 4e3;
+var checkpointSchema = memoryWriteSchema.pick({ title: true }).extend({
+  content: external_exports.string().min(1).max(CHECKPOINT_MAX_CHARS, "Checkpoint content exceeds 4,000 characters; keep only non-derivable handoff state or move lasting details to a wiki note."),
   expected_revision: memoryWriteSchema.shape.expected_revision.optional(),
   request_id: memoryWriteSchema.shape.request_id.optional(),
   session_id: memoryWriteSchema.shape.session_id.optional(),
@@ -27398,6 +27400,7 @@ var profileSchema = external_exports.object({
   enabled: external_exports.boolean(),
   connected_at: external_exports.string(),
   thresholds: external_exports.object({ user_turns: external_exports.number().int().min(1), tool_calls: external_exports.number().int().min(1) }).strict().optional(),
+  activity_capture: external_exports.boolean().optional(),
   // Absolute cwd prefix to project, and project to project; both end in the server's project slug rule.
   project_paths: external_exports.record(external_exports.string().refine((value) => path2.isAbsolute(value), "must be an absolute path"), projectSchema).optional(),
   project_aliases: external_exports.record(projectSchema, projectSchema).optional(),
@@ -27591,7 +27594,7 @@ var stateSchema = external_exports.object({
 var ACTIVITY_TOOL_CALLS = 3;
 var checkpointHash = (checkpoint) => createHash("sha256").update(JSON.stringify([checkpoint.content, checkpoint.now_line])).digest("hex");
 var NOW = { subject: "Agent Now", lines: 15, read: 1800 };
-var RESUME = 1500;
+var RESUME = 1e3;
 var verified = (receipt, request_id) => receipt.saved === true && receipt.request_id === request_id && typeof receipt.note_id === "string" && typeof receipt.revision === "string" && /^[a-f0-9]{64}$/.test(receipt.revision);
 function withoutAnnounced(value) {
   const copy = { ...value };
@@ -27819,11 +27822,12 @@ async function runMemoryEvent(options) {
     const dueNote = async () => {
       state.dueRequested = true;
       countCheckpointRequest(state.stats);
-      return `Memory checkpoint due. Stage this session's ONE checkpoint: {"checkpoint": {"title": "<session label>", "content": "objective, decisions, evidence, pending work"}, "now_line": "<=140 chars next action"}. Done: {"finish": {}} (optionally with retain: wiki/preference role, subject, title, content, expected_revision, confirmation for preferences). Unchanged or trivial: {"skip": "reason"}. Existing note: read memory_session action read first and pass its revision as "expected_revision". Stop is not completion. Stage: ${options.stageCommand || "see integrations/agent-memory/README.md"}. Runs once; a rejected stage changes nothing and can be rerun.`;
+      return `Memory checkpoint due. Default to {"skip": "reason"} if nothing non-derivable was learned and no unfinished handoff needs continuity. Only save what cannot be looked up from code/git/docs (no paths, diffs, logs, or commands): {"checkpoint": {"title": "<label>", "content": "open blocker/next step, decisions & rejected approaches (why), external context (<=4000 chars)"}, "now_line": "<=140 chars next action"}. Done: {"finish": {}} (optional retain). Existing note: read memory_session action read first, pass "expected_revision". Stop is not completion. Stage: ${options.stageCommand || "see integrations/agent-memory/README.md"}.`;
     };
+    const promptOnly = (runtime === "codex" || runtime === "claude") && Boolean(options.promptRequests);
     if (event === "PostToolUse") {
       state.tools++;
-      const context2 = runtime === "codex" && options.promptRequests && !state.pending && !state.dueRequested && due() ? await dueNote() : void 0;
+      const context2 = promptOnly && !state.pending && !state.dueRequested && due() ? await dueNote() : void 0;
       await save();
       return context2 ? { context: context2 } : {};
     }
@@ -27921,17 +27925,17 @@ ${JSON.stringify(found)}
       }
       if (!state.instructed) {
         const checkpointRule = resumed ? `this session's checkpoint is [[${resumed}]]; save into it with its revision as expected_revision.` : state.continuity ? "one checkpoint per session; your first save creates it, or joins the same project's checkpoint with that title." : "update one session checkpoint across tasks.";
-        inject("instructions", `Automatic memory: ${checkpointRule} If an Agent Now entry is this same task or handoff, stage {"continue": {"title": "<entry title>"}} and merge into it. Recall on topic changes. Save meaningful work when due; skip trivial turns. When no work remains, finish (retain lasting facts first); Stop is not completion. No secrets/transcripts. Verify receipts. Stage: ${options.stageCommand || "see integrations/agent-memory/README.md"}.
+        inject("instructions", `Automatic memory: ${checkpointRule} If an Agent Now entry is this same handoff, stage {"continue": {"title": "<entry title>"}} and merge. Recall only when prior decisions, preferences, or handoffs matter. Save only what cannot be looked up again (no code paths, diffs, logs, or commands); skip when nothing non-derivable changed. When done, finish (retain lasting facts first); Stop is not completion. No secrets/transcripts. Verify receipts. Stage: ${options.stageCommand || "see integrations/agent-memory/README.md"}.
 `);
         state.instructed = true;
       }
       if (options.promptRequests && event === "UserPromptSubmit" && !state.pending && !state.dueRequested && due()) context += await dueNote() + "\n";
     }
     let output2 = {};
-    if (event === "Stop" && !(runtime === "codex" && options.promptRequests) && !state.pending && !input2.stop_hook_active && !state.dueRequested && due()) output2.request = await dueNote();
+    if (event === "Stop" && !promptOnly && !state.pending && !input2.stop_hook_active && !state.dueRequested && due()) output2.request = await dueNote();
     if (context) output2.context = context;
     const since = { tools: state.tools - (state.captured?.tools ?? 0), users: state.users - (state.captured?.users ?? 0) };
-    if ((event === "SessionEnd" || event === "Stop" && !output2.request) && !state.pending && (state.activityCapture || since.tools >= ACTIVITY_TOOL_CALLS) && await continuity()) {
+    if (options.activityCapture && (event === "SessionEnd" || event === "Stop" && !output2.request) && !state.pending && (state.activityCapture || since.tools >= ACTIVITY_TOOL_CALLS) && await continuity()) {
       try {
         if (!state.activityCapture) {
           const entry = { ...gitActivity(input2.cwd), tool_calls: since.tools, user_turns: since.users };
@@ -33406,6 +33410,7 @@ async function runMemoryCli(host, argv = process.argv.slice(2)) {
     try {
       const threadId = process.env.T3CODE_THREAD_ID;
       const command = (verb) => `node ${quote(runner)} ${runtime} ${verb} --profile-dir ${quote(directory)} --session ${quote(input2.session_id)}`;
+      const activityCapture = profile?.activity_capture ?? process.env.CHIBAKO_MEMORY_ACTIVITY_CAPTURE === "1";
       const options = {
         runtime,
         input: input2,
@@ -33414,6 +33419,7 @@ async function runMemoryCli(host, argv = process.argv.slice(2)) {
         call: connection.call,
         resolveProject: (cwd) => resolveProject(cwd, void 0, profile ?? {}),
         promptRequests: host.promptRequests,
+        activityCapture,
         // T3 sets this for every runtime it hosts (ticket 01 evidence); a model or runtime switch keeps it.
         ...threadId && threadId.length <= 200 ? { thread: { host: "t3", id: threadId } } : {},
         ...profile?.thresholds ? { thresholds: profile.thresholds } : {},

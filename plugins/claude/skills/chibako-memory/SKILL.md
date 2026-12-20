@@ -39,8 +39,8 @@ restricted memory scope does not grant general Note-write authority.
    of the query. A useful starting point is `{ "query": "authentication decisions",
    "project": "myproject", "limit": 5, "budget": 2000 }`. Results contain snippets,
    not complete notes. Each has a `status`; archived Notes rank below current
-   ones, and Agent Now and Activity notes are left out (use `search_notes` for
-   those).
+   ones, and Agent Now, Activity notes, and finished checkpoints are left out
+   (use `search_notes` for those).
 2. Read relevant matches with `read_note({ "id": "..." })`. Use
    `ingest_note({ "id": "..." })` when links and backlinks are useful too; it
    also returns the schema. Either tool accepts an exact `title` instead of `id`.
@@ -66,12 +66,20 @@ For Note writes, follow the organization, title, and date conventions below.
 Use them within the vault schema and the authorized scope; a skill upgrade does
 not authorize reorganizing existing notes or changing the schema.
 
-- Save confirmed, reusable preferences, decisions with reasons, or lessons.
-  Skip temporary status, repeated facts, guesses, raw transcripts, credentials,
-  and sensitive information the user has not asked to retain.
+- As a rule of thumb, memory should only hold what the agent cannot look up again:
+  user preferences and working style, why decisions were made and which approaches
+  were rejected (dead ends), external constraints outside the repository, and
+  active unfinished handoff state.
+- Do NOT save derivable facts: file paths, code structure, function names, git
+  commit or diff summaries, test output logs, build commands, or anything already
+  in code, README, ADRs, or git history. Also skip temporary status, repeated
+  facts, guesses, raw transcripts, credentials, and sensitive information the user
+  has not asked to retain.
 - Use `memory_save({ "content": "...", "source": "..." })` for a concise fact,
-  decision or preference. It becomes a Fact note that Recall finds and the user
-  can edit. Include enough context to stand alone in a new chat. Pass `project`
+  decision or preference. It becomes a Fact note labeled `status: current` that
+  Recall finds and the user can edit. If `similar_notes` is returned, inspect
+  those notes and merge into the canonical one instead of keeping duplicates.
+  Include enough context to stand alone in a new chat. Pass `project`
   (a lowercase slug) to file it under that project; omit it for cross-project
   facts. A title is derived from the content unless you pass `title`. Use an
   honest source label, such as `user-confirmed decision`; include `note_id` only
@@ -212,21 +220,25 @@ and the pending `replaces_request_id` from the recovery message, omitting
 
 Saving is activity-gated: defaults are 40 tool calls for Codex, or 12 user turns
 or 40 tool calls for other hosts. Trivial turns need no checkpoint or skip. When
-due, update the session's single checkpoint and `now_line`; task changes do not
-create more session notes. Hooks can also record metadata-only Activity after
-three unsaved tool calls at Stop (and Claude SessionEnd), without changing the
-checkpoint body or revision. Activity holds dates, runtime, git metadata and
-counts, never prompts or responses. See `chibako-memory-setup` for host limits.
+due, default to `{"skip": "reason"}` if nothing non-derivable was learned and no
+unfinished handoff needs continuity; otherwise update the session's single
+checkpoint (at most 4,000 characters) and `now_line`. Task changes do not create
+more session notes. Metadata-only Activity capture is opt-in (off by default via
+`activity_capture: true` in `profile.json` or `CHIBAKO_MEMORY_ACTIVITY_CAPTURE=1`);
+when enabled, it records dates, runtime, git metadata and counts at Stop (and
+Claude SessionEnd) without editing the checkpoint or refreshing Agent Now. See
+`chibako-memory-setup` for host limits.
 
 One Agent Now at the area root lists project-tagged next actions and dates.
 Entries age out after seven days by default; the server marks active checkpoints
 `stale` without closing or deleting them. A later save restores `active` and the
 entry. When no work remains, explicitly finish even below the save threshold.
 Preserve lasting facts in canonical wiki/preference memory first, then finish
-with `memory_session`. Finishing closes the checkpoint and removes its Agent Now
-entry; the note stays as a session record. Automatic memory never deletes notes;
-`chibako-memory-cleanup` reviews and removes records only with approval. The
-`chibako-memory-setup` skill describes staging, compatibility and atomic retention.
+with `memory_session`. Finishing marks the checkpoint `archived`, removes its
+Agent Now entry, and excludes it from default recall; the note stays as a
+session record. Automatic memory never deletes notes; `chibako-memory-cleanup`
+reviews and removes records only with approval. The `chibako-memory-setup` skill
+describes staging, compatibility and atomic retention.
 
 At handoff, briefly name what was saved and where when writes occurred. If no
 durable change was needed, finish the task without manufacturing a memory entry.

@@ -31,11 +31,11 @@
         ],
         "websiteURL": "https://github.com/jccd-dev/Chibako",
         "defaultPrompt": [
-          "Use Chibako to recall our prior decisions before you start.",
-          "Use $chibako-memory to load relevant vault context for this task."
+          "Check Chibako only if this task depends on prior decisions, preferences, or an open handoff.",
+          "Use $chibako-memory to look up non-derivable context or save something we can't look up again."
         ]
       }
     }
   },
-  "version": "0.9.2"
+  "version": "0.10.0"
 }
