@@ -7,7 +7,7 @@ import { isNoteDate } from "../calendar/note-dates";
 import { normalizeFolder } from "../organization/folders";
 import { getProject } from "../tasks/projects";
 import { TASK_KEYS, taskStatuses } from "../tasks/workflow";
-import { effectiveFields, type Collection, type PropertyContext } from "./types";
+import { LOCAL_NAME, PROTECTED_KEYS, effectiveFields, type Collection, type PropertyContext } from "./types";
 import { validateView, viewSchema } from "./view-types";
 
 export const MEMBER_SQL = `n.deleted_at IS NULL
@@ -15,17 +15,19 @@ export const MEMBER_SQL = `n.deleted_at IS NULL
   AND json_extract(n.properties,'$.task_project_id') IS NULL
   AND NOT EXISTS (SELECT 1 FROM task_projects p WHERE p.note_id = n.id)`;
 
-const protectedKeys = new Set(["id", "title", "folder", "type", "date", "end_date", "task_project_id", "__proto__", "constructor", "prototype"]);
-const fieldsSchema = z.array(z.object({
-  name: z.string().trim().regex(/^[\w.$-]{1,100}$/).refine((key) => !protectedKeys.has(key), "Choose a different field name."),
+const fieldsSchema = (names: RegExp, hint: string) => z.array(z.object({
+  name: z.string().trim().regex(names, hint).refine((key) => !PROTECTED_KEYS.has(key), "Choose a different field name."),
   type: z.enum(PROPERTY_TYPES),
-  options: z.array(z.string().trim().min(1).max(200).regex(/^[^\r\n",\\]+$/)).min(1).max(50).optional(),
+  options: z.array(z.string().trim().min(1).max(200).regex(/^[^\r\n",\\]+$/, "Choices cannot contain quotes or backslashes.")).min(1).max(50).optional(),
 }).strict().refine((f) => (f.type === "select") === !!f.options && new Set(f.options).size === (f.options?.length ?? 0),
   "Only select fields take choices. Enter at least one unique choice.")).max(50)
   .refine((fields) => new Set(fields.map(f => f.name)).size === fields.length, "Each field needs a unique name.");
+// Shared names are used in view queries; note-local ones only need to survive a frontmatter round trip.
+const sharedFieldsSchema = fieldsSchema(/^[\w.$-]{1,100}$/, "Use letters, numbers, dots, dashes or underscores in field names.");
+const localFieldsSchema = fieldsSchema(LOCAL_NAME, "Property names cannot contain colons, quotes or backslashes.");
 
 const configSchema = z.object({
-  enabled: z.boolean(), fields: fieldsSchema, views: z.array(viewSchema).max(30),
+  enabled: z.boolean(), fields: sharedFieldsSchema, views: z.array(viewSchema).max(30),
 }).strict();
 
 export function getCollection(path: string): Collection {
@@ -37,14 +39,15 @@ export function getCollection(path: string): Collection {
 }
 
 function checkTypes(next: PropertyDef[], inherited: PropertyDef[], previous: PropertyDef[], target: {folder:string} | {id:string}) {
-  for (const field of next) {
+  // A note may retype its own fields; shared fields keep their type because other notes rely on it.
+  if ("folder" in target) for (const field of next) {
     const old = previous.find(d => d.name === field.name);
     const parent = inherited.find(d => d.name === field.name);
     if (old ? old.type !== field.type : parent && parent.type !== field.type) {
       throw new NoteInputError(`Keep the existing type for ${field.name} or choose a new name.`);
     }
   }
-  const added = new Map(next.filter(f=>!previous.some(old=>old.name===f.name)).map(f=>[f.name,f.type]));
+  const added = new Map(next.filter(f=>!previous.some(old=>old.name===f.name && old.type===f.type)).map(f=>[f.name,f.type]));
   if (!added.size) return;
   const condition = "folder" in target ? "n.folder = @folder AND " + MEMBER_SQL : "n.id = @id";
   const rows = getDb().prepare(`SELECT j.key, j.type, j.value FROM notes n, json_each(n.properties) j
@@ -113,7 +116,7 @@ export function resolveProperties(context: {note_id?:string;folder?:string}): Pr
 }
 
 export function saveLocalFields(id: string, revision: number, input: unknown) {
-  const parsed = fieldsSchema.safeParse(input);
+  const parsed = localFieldsSchema.safeParse(input);
   if (!parsed.success) throw new NoteInputError(parsed.error.issues[0].message);
   const db = getDb();
   return db.transaction(() => {
@@ -125,7 +128,7 @@ export function saveLocalFields(id: string, revision: number, input: unknown) {
       const source = current.properties.find(d => d.name === field.name)?.source;
       if (source === "collection" || source === "project" || (current.task && TASK_KEYS.includes(field.name))) {
         if (JSON.stringify(field) !== JSON.stringify(current.local.find(d => d.name === field.name))) {
-          throw new NoteInputError("Edit shared fields in the collection or project.");
+          throw new NoteInputError("Edit shared fields in the collection or task page.");
         }
       }
     }

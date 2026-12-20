@@ -20,8 +20,16 @@ export interface ProjectConfig {
   fields: PropertyDef[];
 }
 
+/** What the app calls tasks without a project. A project is a "task page" in the UI. */
+export const NO_TASK_PAGE = "No task page";
+
+/** Where a status applies, to end a sentence. */
+export function statusScope(pageTitle: string | undefined): string {
+  return pageTitle ? `in ${pageTitle}` : "for tasks with no task page";
+}
+
 export function projectLabels(projects: Array<{ id: string; title: string; folder: string }>): Map<string, string> {
-  const counts = new Map<string, number>([["inbox", 1]]);
+  const counts = new Map<string, number>([[NO_TASK_PAGE.toLowerCase(), 1]]);
   for (const p of projects) counts.set(p.title.toLowerCase(), (counts.get(p.title.toLowerCase()) ?? 0) + 1);
   return new Map(projects.map((p) => [p.id, counts.get(p.title.toLowerCase())! > 1 && p.folder ? `${p.folder}/${p.title}` : p.title]));
 }

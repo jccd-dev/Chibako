@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { withAuth } from "@/lib/api";
-import { countTaskColumns, queryTasks, taskFolders, TASK_SORTS } from "@/features/tasks/tasks";
+import { countTaskColumns, queryTasks, taskFolders, taskProperties, TASK_SORTS } from "@/features/tasks/tasks";
 import { taskFilterSchema } from "@/features/tasks/task-query-schema";
 
 const query = taskFilterSchema.extend({
@@ -18,5 +18,5 @@ export const GET = withAuth("notes:read", async (req) => {
   if (!parsed.success) return Response.json({ error: "Invalid task query" }, { status: 400 });
   const { counts, other, ...filters } = parsed.data;
   const taskQuery = { ...filters, other: Boolean(other) };
-  return Response.json({ ...queryTasks(taskQuery), ...(counts && { counts: countTaskColumns(taskQuery), folders: taskFolders(taskQuery) }) });
+  return Response.json({ ...queryTasks(taskQuery), ...(counts && { counts: countTaskColumns(taskQuery), folders: taskFolders(taskQuery), properties: taskProperties(taskQuery) }) });
 });

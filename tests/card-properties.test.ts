@@ -27,6 +27,11 @@ describe("card properties", () => {
     );
   });
 
+  it("keeps properties people added after the built-in ones", () => {
+    assert.deepEqual(parseCardFields(JSON.stringify(["field:effort", "bogus", "status", "field:effort"])), ["status", "field:effort"]);
+    assert.deepEqual(parseCardFields(JSON.stringify(["field:project"])), ["field:project"]);
+  });
+
   it("renders useCardProperties and CardProperties on the server without window", () => {
     assert.equal(typeof globalThis.window, "undefined");
     let capturedFields: readonly CardField[] = [];
@@ -34,7 +39,7 @@ describe("card properties", () => {
     function Harness({ showProject }: { showProject: boolean }) {
       const { fields, toggle } = useCardProperties("chibako:task-workspace:v1:tasks:view:all");
       capturedFields = fields;
-      return React.createElement(CardProperties, { fields, toggle, showProject });
+      return React.createElement(CardProperties, { fields, toggle, showProject, properties: [] });
     }
 
     const html = renderToStaticMarkup(React.createElement(Harness, { showProject: true }));

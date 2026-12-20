@@ -50,7 +50,6 @@ test("Tasks table lists only tasks, resets filters and edits in the drawer", asy
   await refreshed;
   await expect(drawer.getByLabel("Task title")).toHaveValue(`Undated ${suffix}`);
   await chooseTaskOption(page, "Task status", "Not started");
-  await drawer.getByRole("button", { name: "Create task" }).click();
   await expect(drawer.getByRole("status")).toHaveText("Saved");
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
@@ -120,40 +119,54 @@ test("Tasks table lists only tasks, resets filters and edits in the drawer", asy
   await expect(table.getByText(`Plain ${suffix}`)).toHaveCount(0);
 });
 
-test("Closing an unsaved new task asks to save or discard it", async ({ page }) => {
+test("a new task saves itself like a new note, and an untouched one creates nothing", async ({ page }) => {
   await authenticate(page);
   const title = `Unsaved ${Date.now()}`;
+  const posts: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/notes") posts.push(request.url()); });
   await page.goto("/app/tasks");
   const table = page.getByTestId("tasks-table");
-  const drawer = page.getByRole("dialog");
-  const confirm = page.getByRole("alertdialog");
+  const drawer = page.getByRole("dialog", { name: "New task" });
 
-  // An empty form closes without asking.
   await page.getByRole("button", { name: "New task" }).click();
-  await drawer.getByRole("button", { name: "Cancel" }).click();
+  await expect(drawer.getByRole("status")).toHaveText("Nothing to save yet");
+  await expect(drawer.getByRole("button", { name: "Create task" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
+  expect(posts).toHaveLength(0);
 
-  // Keep editing preserves the input; Save creates the task and closes.
+  // Closing right after typing saves without asking, and creates the task once.
   await page.getByRole("button", { name: "New task" }).click();
   await drawer.getByLabel("Task title").fill(title);
   await page.keyboard.press("Escape");
-  await confirm.getByRole("button", { name: "Keep editing" }).click();
-  await expect(drawer.getByLabel("Task title")).toHaveValue(title);
-  await page.keyboard.press("Escape");
-  await confirm.getByRole("button", { name: "Save task" }).click();
   await expect(drawer).toBeHidden();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(table).toContainText(title);
+  expect(posts).toHaveLength(1);
 
-  // Discard closes without creating anything.
+  // Typing carries on across the first save, and a property can be added before anything is typed.
   await page.getByRole("button", { name: "New task" }).click();
-  await drawer.getByLabel("Task title").fill(`${title} discarded`);
-  await drawer.getByRole("button", { name: "Cancel" }).click();
-  await confirm.getByRole("button", { name: "Discard" }).click();
-  await expect(drawer).toBeHidden();
-  await expect(table.getByText(`${title} discarded`)).toHaveCount(0);
+  await drawer.getByRole("button", { name: "Add property" }).click();
+  const picker = page.getByRole("dialog", { name: "Add property" });
+  await picker.getByLabel("New property name").fill("venue");
+  await picker.getByRole("button", { name: "Text", exact: true }).click();
+  await picker.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(drawer.getByLabel("Property venue", { exact: true })).toBeVisible();
+  const body = drawer.getByLabel("Task body").locator("[contenteditable=true]");
+  await body.click();
+  await page.keyboard.type("First ");
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  await page.keyboard.type("second");
+  await drawer.getByLabel("Task title").fill(`${title} again`);
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  expect(posts).toHaveLength(2);
+  const href = await drawer.getByRole("link", { name: "Open full note" }).getAttribute("href");
+  const { note } = await (await page.request.get(`/api/notes/${href!.split("/").pop()}`)).json();
+  expect(note).toMatchObject({ title: `${title} again`, folder: "Tasks", properties: { type: "task", status: "Not started" } });
+  expect(note.content).toContain("First second");
 });
 
-test("a project note lists its tasks and Inbox offers unassigned tasks", async ({ page }) => {
+test("a task database preserves its original note and No task page offers unassigned tasks", async ({ page }) => {
   await authenticate(page);
   const suffix = Date.now();
   const projectResponse = await page.request.post("/api/notes", {
@@ -163,8 +176,17 @@ test("a project note lists its tasks and Inbox offers unassigned tasks", async (
   const project = (await projectResponse.json()).note as { id: string };
   expect((await page.request.post("/api/task-projects", { data: { id: project.id } })).ok()).toBeTruthy();
   await page.goto(`/app/note/${project.id}`);
-  const projectTasks = page.getByRole("region", { name: "Project tasks" });
+  const projectTasks = page.getByRole("region", { name: "Task page" });
   await expect(projectTasks).toBeVisible();
+  await expect(page.getByLabel("Task database title")).toHaveValue(`Project ${suffix}`);
+  await expect(page.locator('[contenteditable="true"], textarea.editor, [data-testid="properties"]')).toHaveCount(0);
+  await expect(page.getByText("Project brief", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Read|Write|Show note details|Hide note details)$/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Task database actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Bookmark", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /Add property|Markdown|Split|Turn into task/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  expect((await (await page.request.get(`/api/notes/${project.id}`)).json()).note.content).toBe("# Project brief");
   const taskResponse = await page.request.post("/api/notes", {
     data: {
       title: `Assigned task ${suffix}`,
@@ -247,7 +269,7 @@ test("project workflows prefill new tasks and require a status choice to move be
   expect((await page.request.post("/api/task-projects", { data: { id: release.id } })).ok()).toBeTruthy();
   await page.goto(`/app/note/${release.id}`);
   await page.getByRole("button", { name: "Workflow" }).click();
-  const workflow = page.getByRole("dialog", { name: "Project workflow" });
+  const workflow = page.getByRole("dialog", { name: "Task page workflow" });
   await workflow.getByLabel("Status 3 name").fill("Shipped");
   await workflow.getByRole("button", { name: "Add field" }).click();
   await workflow.getByLabel("Field 1 name").fill("estimate");
@@ -255,15 +277,15 @@ test("project workflows prefill new tasks and require a status choice to move be
   await workflow.getByRole("button", { name: "Save workflow" }).click();
   await expect(workflow).toBeHidden();
 
-  const projectTasks = page.getByRole("region", { name: "Project tasks" });
+  const projectTasks = page.getByRole("region", { name: "Task page" });
   await projectTasks.getByRole("button", { name: "New task" }).click();
   const drawer = page.getByRole("dialog");
-  await expect(drawer.getByLabel("Task project", { exact: true })).toHaveText(`Release ${suffix}`);
+  // The project is already known here, so the form does not ask for it.
+  await expect(drawer.getByLabel("Task page", { exact: true })).toHaveCount(0);
   await expect(drawer.getByLabel("Task status", { exact: true })).toHaveText("Not started");
   await drawer.getByLabel("Task title").fill(`Ship it ${suffix}`);
   await drawer.getByLabel("Task estimate").fill("3");
   await chooseTaskOption(page, "Task status", "Shipped");
-  await drawer.getByRole("button", { name: "Create task" }).click();
   await expect(drawer.getByRole("status")).toHaveText("Saved");
   const page1 = await (await page.request.get(`/api/tasks?project=${release.id}`)).json();
   const created = page1.tasks.find((task: { title: string }) => task.title === `Ship it ${suffix}`);
@@ -271,14 +293,16 @@ test("project workflows prefill new tasks and require a status choice to move be
   const before = (await (await page.request.get(`/api/notes/${created.id}`)).json()).note;
   expect(before.properties).toMatchObject({ estimate: 3, task_project_id: release.id });
 
-  await chooseTaskOption(page, "Task project", `Research ${suffix}`);
-  const choose = page.getByRole("alertdialog", { name: "Choose a status" });
+  const choose = page.getByRole("alertdialog", { name: "Move task" });
+  await drawer.getByRole("button", { name: "Move to…" }).click();
+  await expect(choose.getByLabel("Task page", { exact: true })).toHaveText(`Release ${suffix}`);
+  await chooseTaskOption(page, "Task page", `Research ${suffix}`);
   await choose.getByRole("button", { name: "Cancel" }).click();
   await expect(choose).toBeHidden();
-  await expect(drawer.getByLabel("Task project", { exact: true })).toHaveText(`Release ${suffix}`);
   expect((await (await page.request.get(`/api/notes/${created.id}`)).json()).note.content).toBe(before.content);
 
-  await chooseTaskOption(page, "Task project", `Research ${suffix}`);
+  await drawer.getByRole("button", { name: "Move to…" }).click();
+  await chooseTaskOption(page, "Task page", `Research ${suffix}`);
   await choose.getByLabel("Task new status", { exact: true }).click();
   await page.getByRole("option", { name: "Answered", exact: true }).click();
   await choose.getByRole("button", { name: "Move task" }).click();
@@ -336,7 +360,6 @@ test("the Tasks board and table share project results, prompt for grouped moves 
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByLabel("Task status", { exact: true })).toHaveText("Shipped");
   await drawer.getByLabel("Task title").fill(`Aa card ${suffix}`);
-  await drawer.getByRole("button", { name: "Create task" }).click();
   await expect(drawer.getByRole("status")).toHaveText("Saved");
   await page.keyboard.press("Escape");
   await expect(shipped).toContainText(`Aa card ${suffix}`);
@@ -388,16 +411,16 @@ test("the Tasks board and table share project results, prompt for grouped moves 
   const tasks = await (await page.request.get(`/api/tasks?project=${project.id}&status=Live`)).json();
   expect(tasks.tasks.map((t: { title: string }) => t.title)).toEqual([`Aa card ${suffix}`]);
 
-  // Embedded Project tasks note retains Board layout across refreshes.
+  // The task database retains its own Board layout across refreshes.
   await page.goto(`/app/note/${project.id}`);
-  const projectRegion = page.getByRole("region", { name: "Project tasks" });
+  const projectRegion = page.getByRole("region", { name: "Task page" });
   await expect(projectRegion.getByRole("row").filter({ hasText: `Aa card ${suffix}` })).toContainText("Live");
   await projectRegion.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Board" }).click();
   await expect(projectRegion.getByTestId("tasks-board")).toBeVisible();
   const leftEdge = await projectRegion.evaluate((el) => el.getBoundingClientRect().left);
   expect(await projectRegion.locator("[data-board-column-key]").first().evaluate((el) => el.getBoundingClientRect().left)).toBeCloseTo(leftEdge, 0);
   await page.reload();
-  await expect(page.getByRole("region", { name: "Project tasks" }).getByTestId("tasks-board")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Task page" }).getByTestId("tasks-board")).toBeVisible();
 
   // In All tasks the board groups statuses; Done has two statuses in this project, so a move asks which one.
   await page.goto("/app/tasks?layout=board");
@@ -416,7 +439,7 @@ test("the Tasks board and table share project results, prompt for grouped moves 
     : route.continue());
   const rejected = todo.getByRole("article").filter({ hasText: `Bulk ${suffix} 01` });
   await rejected.dragTo(page.getByRole("region", { name: "In progress column" }));
-  await expect(page.getByText("has no status counted as In progress")).toBeVisible();
+  await expect(page.getByText("No status counts as In progress in ")).toBeVisible();
   await rejected.dragTo(done);
   await choose.getByRole("button", { name: "Move task" }).click();
   await expect(page.getByText("Rejected for the test")).toBeVisible();
@@ -452,19 +475,16 @@ test("a folder's task page is its one task database and new tasks default to Tas
     await files.getByRole("button", { name: `Actions for ${folder}` }).click();
     await page.getByRole("menuitem", { name: "Task page" }).click();
     await expect(page).toHaveURL(/\/app\/note\/[^/]+$/);
-    await expect(page.getByRole("region", { name: "Project tasks" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Task page" })).toBeVisible();
     return page.url().split("/").pop()!;
   };
   const taskPageId = await openTaskPage();
   expect((await (await page.request.get(`/api/notes/${taskPageId}`)).json()).note).toMatchObject({ title: `${folder} - Tasks`, folder });
 
-  const region = page.getByRole("region", { name: "Project tasks" });
+  const region = page.getByRole("region", { name: "Task page" });
   await region.getByRole("button", { name: "New task" }).click();
   const drawer = page.getByRole("dialog");
-  await expect(drawer.getByLabel("Task project", { exact: true })).toHaveText(`${folder} - Tasks`);
-  await expect(drawer.getByLabel("Task folder", { exact: true })).toHaveText("Tasks");
   await drawer.getByLabel("Task title").fill(`Page task ${suffix}`);
-  await drawer.getByRole("button", { name: "Create task" }).click();
   await expect(drawer.getByRole("status")).toHaveText("Saved");
   await page.keyboard.press("Escape");
   await expect(region).toContainText(`Page task ${suffix}`);
@@ -473,14 +493,12 @@ test("a folder's task page is its one task database and new tasks default to Tas
   expect(await openTaskPage()).toBe(taskPageId);
 
   await page.goto(`/app/tasks?project=${taskPageId}`);
-  // Projects live in one dropdown: the tabs stay fixed and a project hides the folder filter.
-  const tabs = page.getByRole("navigation", { name: "Task views" }).getByRole("link");
-  await expect(tabs).toHaveText(["All tasks", "Inbox"]);
-  const projectFilter = page.getByLabel("Filter by project");
+  // Every scope lives in one dropdown, and a project hides the folder filter.
+  const projectFilter = page.getByLabel("Filter by task page");
   await expect(projectFilter).toHaveText(`${folder} - Tasks`);
   await expect(page.getByLabel("Filter by folder")).toHaveCount(0);
   await projectFilter.click();
-  await page.getByRole("option", { name: "All projects", exact: true }).click();
+  await page.getByRole("option", { name: "All task pages", exact: true }).click();
   await expect(page).toHaveURL("/app/tasks");
   await expect(page.getByLabel("Filter by folder")).toBeVisible();
   const heights = await Promise.all([
@@ -497,19 +515,22 @@ test("a folder's task page is its one task database and new tasks default to Tas
   await page.getByRole("option", { name: `${folder} - Tasks`, exact: true }).click();
   await expect(page).toHaveURL(`/app/tasks?project=${taskPageId}`);
   await expect(page.getByTestId("tasks-table")).toContainText(`Page task ${suffix}`);
-  // A leftover folder cannot narrow a project unseen, and Inbox tasks have no project to pick.
+  // A leftover folder cannot narrow a project unseen.
   await page.goto(`/app/tasks?project=${taskPageId}&folder=Nowhere`);
   await expect(page.getByTestId("tasks-table")).toContainText(`Page task ${suffix}`);
-  await page.goto("/app/tasks?view=inbox");
+  await projectFilter.click();
+  await page.getByRole("option", { name: "No task page", exact: true }).click();
+  await expect(page).toHaveURL("/app/tasks?view=inbox");
+  await expect(projectFilter).toHaveText("No task page");
   await expect(page.getByLabel("Filter by folder")).toBeVisible();
-  await expect(projectFilter).toHaveCount(0);
+  await expect(page.getByTestId("tasks-table")).not.toContainText(`Page task ${suffix}`);
   await page.goto("/app/tasks?view=notes");
-  await expect(tabs.first()).toHaveAttribute("aria-current", "page");
+  await expect(projectFilter).toHaveText("All task pages");
 
   await page.goto(`/app/note/${brief.id}`);
   await expect(page.getByRole("button", { name: "Note actions" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add task" })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Project tasks" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Task page" })).toHaveCount(0);
   expect((await (await page.request.get(`/api/notes/${brief.id}`)).json()).note.content).toBe(brief.content);
 });
 
@@ -619,12 +640,6 @@ test("every way back to All tasks clears a folder picked since the page loaded, 
     await page.getByRole("option", { name: folder, exact: true }).click();
     await expect(filter).toHaveText(folder);
   };
-  for (let i = 0; i < 2; i += 1) {
-    await pick();
-    await page.getByRole("navigation", { name: "Task views" }).getByRole("link", { name: "All tasks" }).click();
-    await expect(filter).toHaveText("All folders");
-    await expect(page).toHaveURL("/app/tasks");
-  }
   // The sidebar link, then the phone dock and its menu.
   const tasksLink = page.getByRole("link", { name: "Tasks", exact: true });
   for (const width of [1280, 1280, 390]) {
@@ -640,12 +655,115 @@ test("every way back to All tasks clears a folder picked since the page loaded, 
   await expect(filter).toHaveText("All folders");
   await expect(page.getByRole("dialog", { name: "All navigation" })).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByRole("navigation", { name: "Task views" }).getByRole("link", { name: "Inbox" }).click();
-  await expect(page).toHaveURL("/app/tasks?view=inbox");
+  await page.goto("/app/tasks?view=inbox");
   await tasksLink.click();
   await expect(page).toHaveURL("/app/tasks");
   await page.getByRole("button", { name: "Board", exact: true }).click();
   await pick();
   await page.getByRole("button", { name: "Clear folder" }).click();
   await expect(filter).toHaveText("All folders");
+});
+
+test("a task takes its own properties in the drawer and the full note, and the board can show them on cards", async ({ page }) => {
+  await authenticate(page);
+  const suffix = Date.now();
+  const project = (await (await page.request.post("/api/notes", { data: { title: `Cards ${suffix}`, folder: `Cards ${suffix}` } })).json()).note;
+  expect((await page.request.post("/api/task-projects", { data: { id: project.id } })).ok()).toBeTruthy();
+  const created = await page.request.post("/api/notes", {
+    data: { title: `Shoot ${suffix}`, folder: "Tasks", properties: { type: "task", status: "Not started", task_project_id: project.id } },
+  });
+  const { note } = await created.json();
+  const read = async () => (await (await page.request.get(`/api/notes/${note.id}`)).json()).note;
+
+  await page.goto(`/app/note/${project.id}`);
+  const region = page.getByRole("region", { name: "Task page" });
+  await region.getByRole("button", { name: "Board", exact: true }).click();
+  const card = region.getByRole("article").filter({ hasText: `Shoot ${suffix}` });
+  await region.getByRole("button", { name: "Properties", exact: true }).click();
+  await expect(page.getByText("Properties you fill in on tasks appear here.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await card.getByRole("button", { name: `Shoot ${suffix}` }).click();
+  const drawer = page.getByRole("dialog", { name: "Task", exact: true });
+  await expect(drawer.getByText("Folder", { exact: true })).toHaveCount(0);
+  await expect(drawer.getByText("Task page", { exact: true })).toHaveCount(0);
+  await drawer.getByRole("button", { name: "Add property" }).click();
+  const picker = page.getByRole("dialog", { name: "Add property" });
+  await picker.getByLabel("New property name").fill("effort");
+  await picker.getByRole("button", { name: "Number", exact: true }).click();
+  await picker.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(picker).toBeHidden();
+  const effort = drawer.getByLabel("Property effort", { exact: true });
+  await effort.fill("9");
+  await effort.press("Escape");
+  await expect(effort).toHaveValue("");
+  await expect(drawer).toBeVisible();
+  await effort.fill("5");
+  await effort.press("Enter");
+  await expect.poll(async () => (await read()).properties.effort).toBe(5);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+
+  await expect(card).not.toContainText("effort");
+  await region.getByRole("button", { name: "Properties", exact: true }).click();
+  await page.getByRole("checkbox", { name: "effort" }).click();
+  await expect(card).toContainText("effort5");
+  await page.reload();
+  await expect(card).toContainText("effort5");
+
+  await page.goto(`/app/note/${note.id}`);
+  const panel = page.getByRole("region", { name: "Task properties" });
+  await expect(panel.getByLabel("Property effort", { exact: true })).toHaveValue("5");
+  await expect(panel.getByText("Task page", { exact: true })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Add property" }).click();
+  await picker.getByLabel("New property name").fill("status");
+  await picker.getByRole("button", { name: "Text", exact: true }).click();
+  await picker.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("is already a task property")).toBeVisible();
+  await picker.getByLabel("New property name").fill("venue");
+  await picker.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(panel.getByLabel("Property venue", { exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Edit property effort", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await expect.poll(async () => (await read()).properties).toEqual({ type: "task", status: "Not started", task_project_id: project.id });
+});
+
+test("a task can go to Trash from the table, a card and the drawer, and Undo brings it back", async ({ page }) => {
+  await authenticate(page);
+  const title = `Trash me ${Date.now()}`;
+  const { note } = await (await page.request.post("/api/notes", { data: { title, folder: "Tasks", properties: { type: "task", status: "Not started" } } })).json();
+  const live = async () => (await (await page.request.get("/api/notes")).json()).notes.some((n: { id: string }) => n.id === note.id);
+  const undo = async () => {
+    await page.getByRole("button", { name: "Undo" }).last().click();
+    await expect.poll(live).toBe(true);
+  };
+
+  await page.goto("/app/tasks?layout=table");
+  const row = page.getByTestId("tasks-table").getByRole("row").filter({ hasText: title });
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to Trash" }).click();
+  await expect(row).toHaveCount(0);
+  await undo();
+  await expect(row).toBeVisible();
+
+  // Right-clicking a card opens the menu only, not the task.
+  await page.goto("/app/tasks?layout=board");
+  const card = page.getByTestId("tasks-board").getByRole("article").filter({ hasText: title });
+  await card.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Move to Trash" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Move to Trash" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await undo();
+
+  // Text typed just before the delete survives Undo.
+  await card.click();
+  const drawer = page.getByRole("dialog", { name: "Task", exact: true });
+  await drawer.getByLabel("Task title").fill(`${title} edited`);
+  await drawer.getByRole("button", { name: "Move to Trash" }).click();
+  await expect(drawer).toBeHidden();
+  await expect(card).toHaveCount(0);
+  await undo();
+  await expect(card).toContainText(`${title} edited`);
 });

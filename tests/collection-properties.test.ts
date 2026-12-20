@@ -18,6 +18,8 @@ test("adding an existing property cannot overwrite vault choices", () => {
 
 import { getCollection, resolveProperties, saveCollection, saveLocalFields } from "../src/features/collections/collections";
 import { createNote, deleteNote, duplicateNote, getNote, purgeNote, restoreNote, updateNote } from "../src/lib/notes";
+import { NoteInputError } from "../src/lib/note-errors";
+import { parseFrontmatter, serializeFrontmatter } from "../src/lib/markdown";
 import { createFolder } from "../src/features/organization/folders";
 import { deleteFolder, moveFolder } from "../src/features/organization/organization";
 import { enableProject } from "../src/features/tasks/projects";
@@ -55,6 +57,27 @@ test("direct members share fields without writing values or changing the vault",
   deleteNote(copy.id);
   purgeNote(copy.id);
   assert.equal(getDb().prepare("SELECT 1 FROM note_property_defs WHERE note_id=?").get(copy.id),undefined);
+});
+
+test("a note can rename and retype its own fields only when the stored value fits",()=>{
+  const note = createNote({title:"Retype",properties:{effort:"soon",category:"Work"}});
+  saveLocalFields(note.id,0,[{name:"effort",type:"string"}]);
+  assert.throws(()=>saveLocalFields(note.id,1,[{name:"effort",type:"number"}]),/existing values/);
+  assert.throws(()=>saveLocalFields(note.id,1,[{name:"category",type:"tags"}]),/existing values/);
+  assert.equal(resolveProperties({note_id:note.id}).revision,1);
+  updateNote(note.id,{properties:{effort:3}});
+  saveLocalFields(note.id,1,[{name:"effort",type:"number"},{name:"category",type:"select",options:["Work"]}]);
+  assert.deepEqual(resolveProperties({note_id:note.id}).local.map(f=>f.type),["number","select"]);
+  assert.equal(getPropertyDefs().find(f=>f.name==="category")?.type,"string");
+  saveLocalFields(note.id,2,["Due date","Año","日期","Cost ($)"].map(name=>({name,type:"string"})));
+  for (const name of ["a:b",'a"b',"a\\b","a\nb","'a'","date"]) assert.throws(()=>saveLocalFields(note.id,3,[{name,type:"string"}]),NoteInputError);
+  assert.throws(()=>saveCollection("Library",1,{...config,fields:[{name:"Due date",type:"string"}]}),/field names/);
+});
+
+test("note-local property names survive a frontmatter round trip",()=>{
+  for (const name of ["Due date","Año","日期","Cost ($)","O'Brien","#1","- x"]) {
+    assert.deepEqual(parseFrontmatter(serializeFrontmatter({[name]:"v"})+"Body"),{props:{[name]:"v"},body:"Body"});
+  }
 });
 
 test("rename, disable and promotion preserve configuration without leaking into recreated paths",()=>{

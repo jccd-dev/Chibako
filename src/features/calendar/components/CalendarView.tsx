@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import type { NoteProperties } from "@/lib/markdown";
 import type { PropertyDef } from "@/lib/property-types";
 import type { ProjectChoice } from "@/features/tasks/projects";
-import { projectLabels as namesOf, statusGroup, statusFilterOptions, taskStatuses } from "@/features/tasks/workflow";
+import { NO_TASK_PAGE, projectLabels as namesOf, statusGroup, statusFilterOptions, taskStatuses } from "@/features/tasks/workflow";
 import { useCalendarNotes } from "@/features/calendar/use-calendar-notes";
 import { coversDate, dateToNoteDate, isNoteDate, noteDateToDate, sortDatedNotes, type DatedNote, type NoteDateRange } from "@/features/calendar/note-dates";
 import { DatedNotesCalendar } from "@/features/calendar/components/DatedNotesCalendar";
@@ -83,7 +83,7 @@ export function CalendarView({
   const statusOptions = statusFilterOptions(chosenProject, defs, project !== "inbox");
   const priorityOptions = options("priority");
   const projectLabels = new Map<string, string>([
-    ["", "Any project"], ["inbox", "Inbox"], ...namesOf(projects),
+    ["", "Any task page"], ["inbox", NO_TASK_PAGE], ...namesOf(projects),
   ]);
   const isDone = (note: DatedNote) => statusGroup(taskStatuses(projects.find((p) => p.id === note.properties.task_project_id), defs), note.properties.status) === "done";
   const [drawer, setDrawer] = useState({ open: false, noteId: null as string | null, key: 0 });
@@ -203,7 +203,7 @@ export function CalendarView({
         <div className="flex items-center gap-2">
           <Toggle variant="outline" pressed={tasksOnly || Boolean(project)} disabled={Boolean(project)} onPressedChange={selectTasksOnly}>Tasks only</Toggle>
           <Select items={Object.fromEntries(projectLabels)} value={project} onValueChange={(next) => { if (next !== null) selectProject(next); }}>
-            <SelectTrigger aria-label="Filter by project" className="w-40"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Filter by task page" className="w-40"><SelectValue /></SelectTrigger>
             <SelectContent>
               {[...projectLabels].map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
             </SelectContent>

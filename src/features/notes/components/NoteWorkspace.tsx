@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 interface NoteRouteData {
   initial: Note | null;
+  taskPage?: boolean;
   draftDate?: string;
   initialView?: ViewMode;
 }
@@ -25,19 +26,19 @@ export function NoteWorkspace({ children }: { children: ReactNode }) {
   return (
     <NoteRouteContext.Provider value={{ setRoute, setOpening, hasDocument: route !== null }}>
       {children}
-      {route && <NoteClient initial={route.initial} draftDate={route.draftDate} initialView={route.initialView} opening={opening} />}
+      {route && <NoteClient initial={route.initial} taskPage={route.taskPage} draftDate={route.draftDate} initialView={route.initialView} opening={opening} />}
     </NoteRouteContext.Provider>
   );
 }
 
 /** The server page supplies only the selected document, never editor ownership. */
-export function NoteRoute({ initial, draftDate, initialView }: NoteRouteData) {
+export function NoteRoute({ initial, taskPage, draftDate, initialView }: NoteRouteData) {
   const workspace = useContext(NoteRouteContext);
   if (!workspace) throw new Error("NoteRoute requires NoteWorkspace");
   const { setRoute } = workspace;
   useLayoutEffect(() => {
-    setRoute({ initial, draftDate, initialView });
-  }, [setRoute, initial, draftDate, initialView]);
+    setRoute({ initial, taskPage, draftDate, initialView });
+  }, [setRoute, initial, taskPage, draftDate, initialView]);
   return null;
 }
 

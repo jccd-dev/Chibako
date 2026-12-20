@@ -8,14 +8,13 @@ import type { Bookmark } from "@/lib/bookmarks";
 import { ProjectTasks } from "@/features/tasks/components/ProjectTasks";
 import { NoteTaskPanel } from "@/features/tasks/components/NoteTaskPanel";
 import { ChoiceField } from "@/features/tasks/components/TaskFields";
-import { taskConversionStatus } from "@/features/tasks/workflow";
-import { applyFrontmatter, parseFrontmatter, serializeFrontmatter, type PropValue } from "@/lib/markdown";
-import { usePropertyContext } from "@/features/collections/usePropertyContext";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { PROPERTY_TYPES, selectChoices, type PropertyType } from "@/lib/property-types";
-import { PropDateInput } from "@/features/notes/components/PropDateInput";
+import { TASK_KEYS, taskConversionStatus } from "@/features/tasks/workflow";
+import { applyFrontmatter, parseFrontmatter, serializeFrontmatter } from "@/lib/markdown";
+import { chipClass, useNoteProperties } from "./useNoteProperties";
+import { PropertyRow } from "@/components/PropertyRow";
 import { MarkdownPreview } from "@/features/notes/components/MarkdownPreview";
 import { RichTextEditor } from "@/features/notes/components/editor/RichTextEditor";
+import { trashNote } from "@/features/notes/trash-note";
 import {
   Dialog,
   DialogContent,
@@ -26,10 +25,9 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { IconTip } from "@/components/IconTip";
-import { IconBookmark, IconCheck, IconChevron, IconEye, IconHome, IconPencil, IconPin, IconPlus, IconTrash, IconX } from "@/components/icons";
+import { IconBookmark, IconCheck, IconChevron, IconEye, IconHome, IconPencil, IconPin, IconTrash, IconPlus } from "@/components/icons";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
@@ -41,7 +39,8 @@ import { useNoteEditorSession } from "@/features/notes/editor/useNoteEditorSessi
 import { createNoteDetailClient, type MentionInfo } from "@/features/notes/note-detail-client";
 import { noteTreeCache } from "@/features/notes/note-tree-cache";
 import { noteSaveRefreshChanges } from "@/features/notes/note-save-refresh";
-import { isNoteDate } from "@/features/calendar/note-dates";
+import { format } from "date-fns";
+import { isNoteDate, noteDateToDate } from "@/features/calendar/note-dates";
 import { DatedNotesCalendar } from "@/features/calendar/components/DatedNotesCalendar";
 
 export type ViewMode = "write" | "edit" | "split" | "preview";
@@ -81,43 +80,9 @@ function persistView(mode: ViewMode) {
   }
 }
 
-/**
- * Uncontrolled property value input. Commits on blur/Enter (Enter blurs).
- * Being uncontrolled means a trailing separator comma stays visible while the
- * user is typing — a controlled input bound to the parsed value would swallow
- * it on every keystroke. `defaultValue` comes from the note's current value;
- * remounting (keyed by note id) keeps it fresh across notes.
- */
-function PropTextEditor({ initial, onCommit, placeholder, type, ariaLabel }: {
-  initial: string;
-  onCommit: (raw: string) => void;
-  placeholder?: string;
-  type: "text" | "number";
-  ariaLabel: string;
-}) {
-  return (
-    <Input
-      type={type}
-      defaultValue={initial}
-      className="min-w-0 flex-1 border-transparent bg-transparent shadow-none hover:bg-accent/50 focus-visible:border-border dark:bg-transparent"
-      placeholder={placeholder}
-      aria-label={ariaLabel}
-      onBlur={(e) => { if (e.target.value !== initial) onCommit(e.target.value); }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          e.currentTarget.blur();
-        } else if (e.key === "Escape") {
-          e.currentTarget.value = initial;
-          e.currentTarget.blur();
-        }
-      }}
-    />
-  );
-}
-
-export function NoteClient({ initial, allNotes: initialAll, draftDate, initialView, opening = false }: {
+export function NoteClient({ initial, taskPage = false, allNotes: initialAll, draftDate, initialView, opening = false }: {
   initial: Note | null;
+  taskPage?: boolean;
   opening?: boolean;
   /** Optional server-provided tree; the client cache fetches one when absent. */
   allNotes?: NoteSummary[];
@@ -146,6 +111,7 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
       else localStorage.setItem(`chibako_full_width:${note.id}`, "1");
     } catch {}
   }
+  const noteActions = useRef<HTMLButtonElement>(null);
   const [showProps, setShowProps] = useState(true);
   function setPropsAndRemember(next: boolean) {
     setShowProps(next);
@@ -175,9 +141,10 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
   // TopBar owns the dedicated note details toggle;
   // these events bridge the button and this panel's state across components.
   useEffect(() => {
-    window.dispatchEvent(new CustomEvent("chibako:links-open", { detail: showLinks }));
-  }, [showLinks]);
+    window.dispatchEvent(new CustomEvent("chibako:links-open", { detail: taskPage ? null : showLinks }));
+  }, [showLinks, taskPage]);
   useEffect(() => {
+    if (taskPage) return;
     const toggle = () => {
       setShowLinks(!showLinks);
       // Only the docked panel is remembered; on narrow screens it is a sheet opened on demand.
@@ -185,15 +152,9 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
     };
     window.addEventListener("chibako:toggle-links", toggle);
     return () => window.removeEventListener("chibako:toggle-links", toggle);
-  }, [showLinks, wideLinks]);
+  }, [showLinks, wideLinks, taskPage]);
   const [createModal, setCreateModal] = useState<string | null>(null);
   const [createFolder, setCreateFolder] = useState("");
-  const [addingProp, setAddingProp] = useState(false);
-  const [scope, setScope] = useState<"note"|"collection"|"vault">("note");
-  const [newPropKey, setNewPropKey] = useState("");
-  const [newPropType, setNewPropType] = useState<PropertyType>("string");
-  const [newPropOptions, setNewPropOptions] = useState("");
-
   const [treeCache] = useState(() => noteTreeCache(async () => {
     const response = await fetch("/api/notes");
     return response.ok ? await response.json() : null;
@@ -404,103 +365,20 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
 
   const fm = useMemo(() => parseFrontmatter(content), [content]);
   const isTaskNote = String(fm.props.type).toLowerCase() === "task";
-  const {context, busy: savingField, saveDefinition} = usePropertyContext(note?.id, note?.folder ?? folder, String(note?.properties.type).toLowerCase() === "task");
-  const globalDefs = context?.global ?? [];
-  const propDefs = context?.properties ?? [];
-  const defFor = (key: string) => propDefs.find((d) => d.name === key);
-  const [taskKeys, setTaskKeys] = useState<string[]>([]);
-  const projectTasks = note && !isTaskNote && <ProjectTasks key={note.id} projectId={note.id} defs={globalDefs} />;
-  const taskPanel = note && (
-    <NoteTaskPanel key={note.id} noteId={note.id} props={fm.props} defs={globalDefs} onKeys={setTaskKeys}
-      onChange={(next) => handleChangeContent(applyFrontmatter(content, next))} />
+  const hasTaskPanel = Boolean(note && isTaskNote);
+  const [taskKeys, setTaskKeys] = useState<string[]>(TASK_KEYS);
+  const properties = useNoteProperties(session, {
+    owned: hasTaskPanel ? taskKeys : [],
+    onAdded: () => setShowProps(true),
+    onTurnIntoTask: () => void turnIntoTask(),
+  });
+  const { globalDefs, propType } = properties;
+  const taskPanel = note && hasTaskPanel && (
+    <NoteTaskPanel key={note.id} props={fm.props} defs={globalDefs} onKeys={setTaskKeys}
+      onChange={(next) => handleChangeContent(applyFrontmatter(content, next))}>
+      {properties.rows}
+    </NoteTaskPanel>
   );
-  const propKeys = [...new Set([
-    ...propDefs.filter(d => d.source === "note" || d.source === "collection" || Object.hasOwn(fm.props,d.name)).map(d=>d.name),
-    ...Object.keys(fm.props),
-  ])];
-  const editablePropKeys = propKeys.filter((key) => !taskKeys.includes(key));
-
-  /** Type for a property: dictionary wins; otherwise inferred from the value shape. */
-  function propType(key: string): PropertyType {
-    const def = defFor(key);
-    const value = fm.props[key];
-    if (def?.type === "number" && value !== undefined && value !== "" && typeof value !== "number") return "string";
-    if (def?.type === "checkbox" && value !== undefined && typeof value !== "boolean") return "string";
-    if (def) return def.type === "date" && typeof value === "string" && value !== "" && !isNoteDate(value) ? "string" : def.type;
-    if (Array.isArray(value)) return "tags";
-    if (typeof value === "boolean") return "checkbox";
-    if (typeof value === "number") return "number";
-    if (isNoteDate(value)) return "date";
-    return "string";
-  }
-
-  function writeProps(mutate: (props: Record<string, PropValue>) => void) {
-    const { props, body } = parseFrontmatter(content);
-    const next = { ...props };
-    mutate(next);
-    handleChangeContent(serializeFrontmatter(next) + body);
-  }
-
-  function setPropText(key: string, raw: string) {
-    if (key === "type" && raw.toLowerCase() === "task" && note && !isTaskNote) return void turnIntoTask();
-    const type = propType(key);
-    let value: PropValue = raw;
-    if (type === "list" || type === "tags") value = raw.split(",").map((s) => s.trim()).filter(Boolean);
-    else if (type === "number") value = raw.trim() === "" ? "" : Number(raw);
-    writeProps((props) => { props[key] = value; });
-  }
-
-  function setPropCheck(key: string, checked: boolean) {
-    writeProps((props) => { props[key] = checked; });
-  }
-
-  function removeProp(key: string) {
-    writeProps((props) => { delete props[key]; });
-  }
-
-  function cancelAddProp() {
-    setAddingProp(false);
-    setScope("note");
-    setNewPropKey("");
-    setNewPropType("string");
-    setNewPropOptions("");
-  }
-
-  function handleNewPropKey(v: string) {
-    setNewPropKey(v);
-    const d = defFor(v);
-    if (d) {
-      setNewPropType(d.type);
-      setNewPropOptions((d.options ?? []).join(", "));
-    }
-  }
-
-  async function addProp() {
-    const name = newPropKey.trim();
-    if (!name || !context || savingField) return;
-    if (taskKeys.includes(name)) return void toast.error("Edit this field in Task properties.");
-    const type = newPropType;
-    const options = newPropOptions.split(",").map(s=>s.trim()).filter(Boolean);
-    const existing = defFor(name);
-    const unchanged = existing && existing.type === type &&
-      (type !== "select" || JSON.stringify(options) === JSON.stringify(existing.options));
-    const target = scope;
-    if (unchanged && existing.source === "vault" && target !== "collection") {
-      if (Object.hasOwn(fm.props,name)) return void toast.error("This note already has that property.");
-    } else {
-      if (target === "note" && !note) {
-        patch({title});
-        try { await persist(); } catch { return; }
-        if (!currentNoteIdRef.current) return;
-      }
-      const success = await saveDefinition(target, {name,type,...(type==="select" && {options})}, false, currentNoteIdRef.current ?? undefined);
-      if (!success || (note && currentNoteIdRef.current !== note.id)) return;
-      if (target !== "vault") return cancelAddProp();
-    }
-    const initial: PropValue = type==="checkbox" ? false : type==="list" || type==="tags" ? [] : "";
-    if (!Object.hasOwn(parseFrontmatter(latestContent.current).props,name)) handleChangeContent(applyFrontmatter(latestContent.current, { [name]: initial }));
-    cancelAddProp();
-  }
 
   const wordCount = useMemo(() => {
     const w = fm.body.trim().split(/\s+/).filter(Boolean);
@@ -530,6 +408,7 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
   const [suggestNoteId, setSuggestNoteId] = useState(initial?.id);
   if (suggestNoteId !== initial?.id) {
     setSuggestNoteId(initial?.id);
+    properties.close();
     setSuggest(null);
   }
 
@@ -762,39 +641,13 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
   }
 
   async function handleDelete() {
-    if (!note) return;
-    if (noteAction) return;
+    if (!note || noteAction) return;
     setNoteAction("Moving note to Trash…");
     try {
-      const res = await fetch(`/api/notes/${note.id}`, { method: "DELETE" });
-      if (!res.ok) {
-        toast.error("Could not move note to Trash.");
-        return;
-      }
-      const trashedId = note.id;
-      const trashedTitle = note.title;
-      window.dispatchEvent(new Event("chibako:notes-changed"));
+      if (!(await trashNote(note, () => router.push(`/app/note/${note.id}`)))) return;
       const home = allNotes.find((n) => n.kind === "index");
       router.push(home && home.id !== note.id ? `/app/note/${home.id}` : "/app");
       router.refresh();
-      toast("Moved to Trash", {
-        description: `"${trashedTitle}" will be purged after 30 days.`,
-        action: {
-          label: "Undo",
-          onClick: async () => {
-            const r = await fetch(`/api/notes/${trashedId}/restore`, { method: "POST" });
-            if (r.ok) {
-              window.dispatchEvent(new Event("chibako:notes-changed"));
-              router.push(`/app/note/${trashedId}`);
-              toast.success("Note restored.");
-            } else {
-              toast.error("Could not restore note.");
-            }
-          },
-        },
-      });
-    } catch {
-      toast.error("Could not complete the note action. Try again.");
     } finally {
       setNoteAction(null);
     }
@@ -845,9 +698,9 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
     }
   }
 
-  const showWrite = view === "write";
-  const showEdit = view === "edit" || view === "split";
-  const showPreview = view === "preview" || view === "split";
+  const showWrite = !taskPage && view === "write";
+  const showEdit = !taskPage && (view === "edit" || view === "split");
+  const showPreview = !taskPage && (view === "preview" || view === "split");
   // The header toggle only owns the two single-pane modes; split shows both.
   const reading = view === "preview";
 
@@ -875,20 +728,27 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
     if (ta.style.height !== next) ta.style.height = next;
   }, [content, view, showEdit, showProps, note?.id]);
 
-  /** Collapsible "Properties" row shown above both editors. */
-  function propsToggleJSX() {
+  const readKeys = properties.allKeys.filter((key) => !isTaskNote || key !== "task_project_id");
+
+  /** Task properties, or the collapsible "Properties" row, shown above both editors. */
+  function renderProperties() {
+    if (taskPanel) return taskPanel;
+    if (!properties.keys.length) return null;
     return (
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => setPropsAndRemember(!showProps)}
-        aria-expanded={showProps}
-        aria-label={showProps ? "Hide properties" : "Show properties"}
-        className="mb-1 text-muted-foreground"
-      >
-        <IconChevron className={cn("transition-transform", showProps && "rotate-90")} />
-        Properties{editablePropKeys.length > 0 && ` (${editablePropKeys.length})`}
-      </Button>
+      <>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setPropsAndRemember(!showProps)}
+          aria-expanded={showProps}
+          aria-label={showProps ? "Hide properties" : "Show properties"}
+          className="mb-1 -ms-2 text-muted-foreground aria-expanded:bg-transparent"
+        >
+          <IconChevron className={cn("motion-safe:transition-transform", showProps && "rotate-90")} />
+          Properties ({properties.keys.length})
+        </Button>
+        {showProps && <div className="mb-3 border-b border-border/70 pb-2">{properties.rows()}</div>}
+      </>
     );
   }
 
@@ -896,166 +756,13 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
     return (
       <div className="flex items-center gap-3 pb-3 pt-5">
         <input
-          className="min-w-0 flex-1 bg-transparent font-note-heading text-2xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 bg-transparent font-note-heading text-2xl font-semibold tracking-tight rounded-md outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring placeholder:text-muted-foreground"
           value={title}
           placeholder="Untitled"
           onChange={(e) => handleChangeTitle(e.target.value)}
-          aria-label="Note title"
+          aria-label={taskPage ? "Task database title" : "Note title"}
         />
       </div>
-    );
-  }
-
-  /** Shared typed-properties editor shown above both the source and rich editors. */
-  function renderPropertyEditor() {
-    return (editablePropKeys.length > 0 || addingProp) ? (
-      <div key={`${note?.id ?? "new"}-props`} className="mb-3 rounded-lg border border-border bg-muted/40 px-3 py-2" data-testid="properties">
-        {editablePropKeys.map((key) => {
-          const type = propType(key);
-          const def = defFor(key);
-          const value = fm.props[key];
-          const text = Array.isArray(value) ? value.join(", ") : String(value ?? "");
-          return (
-            <div key={key} className="flex items-center gap-2 border-b border-border/60 py-1 last:border-0">
-              <label className="w-24 shrink-0 truncate text-xs font-medium text-muted-foreground" title={`${key} · ${type}`}>{key}</label>
-              {type === "checkbox" ? (
-                <span className="flex h-9 flex-1 items-center px-3">
-                  <Checkbox
-                    checked={Boolean(value)}
-                    onCheckedChange={(checked) => setPropCheck(key, checked)}
-                    aria-label={`Property ${key}`}
-                  />
-                </span>
-              ) : type === "select" && def?.options?.length ? (
-                <Select
-                  items={{ "": "—", ...Object.fromEntries(selectChoices(def.options, text).map((o) => [o, o])) }}
-                  value={text}
-                  onValueChange={(v) => { if (v !== null) setPropText(key, v); }}
-                >
-                  <SelectTrigger
-                    aria-label={`Property ${key}`}
-                    className="min-w-32 flex-1 border-transparent bg-transparent shadow-none hover:bg-accent/50 focus-visible:border-border dark:bg-transparent"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="">—</SelectItem>
-                    {selectChoices(def.options, text).map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              ) : type === "date" ? (
-                <PropDateInput value={text} ariaLabel={`Property ${key}`} onCommit={(raw) => setPropText(key, raw)} />
-              ) : (
-                <PropTextEditor
-                  initial={text}
-                  type={type === "number" ? "number" : "text"}
-                  placeholder={type === "list" || type === "tags" ? "comma, separated" : "—"}
-                  ariaLabel={`Property ${key}`}
-                  onCommit={(raw) => setPropText(key, raw)}
-                />
-              )}
-              {def?.source === "note" ? (
-                <Button variant="ghost" size="sm" aria-label={`Reset local definition ${key}`} disabled={savingField}
-                  onClick={() => void saveDefinition("note",{name:key,type:def.type},true)}>Reset</Button>
-              ) : null}
-              <span className="shrink-0 text-right text-[10px] uppercase tracking-wide text-muted-foreground">{def?.source ?? type}</span>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="text-muted-foreground hover:text-destructive"
-                onClick={() => removeProp(key)}
-                disabled={value === undefined}
-                aria-label={`Remove property ${key}`}
-              >
-                <IconX />
-              </Button>
-            </div>
-          );
-        })}
-        {addingProp ? (
-          <div className="flex flex-wrap items-center gap-2 py-1">
-            <Input
-              autoFocus
-              className="w-32 shrink-0"
-              value={newPropKey}
-              placeholder="name"
-              aria-label="New property name"
-              list="chibako-prop-suggestions"
-              onChange={(e) => handleNewPropKey(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") { e.preventDefault(); addProp(); }
-                if (e.key === "Escape") cancelAddProp();
-              }}
-            />
-            <datalist id="chibako-prop-suggestions">
-              {propDefs.map((d) => <option key={d.name} value={d.name} />)}
-            </datalist>
-            <Select
-              items={Object.fromEntries(PROPERTY_TYPES.map((t) => [t, t]))}
-              value={newPropType}
-              onValueChange={(v) => { if (v !== null) setNewPropType(v as PropertyType); }}
-            >
-              <SelectTrigger
-                aria-label="New property type"
-                className="w-32"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PROPERTY_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            {newPropType === "select" && (
-              <Input
-                className="min-w-0 flex-1"
-                value={newPropOptions}
-                placeholder="allowed values, comma separated"
-                aria-label="Allowed values"
-                onChange={(e) => setNewPropOptions(e.target.value)}
-              />
-            )}
-            <NativeSelect aria-label="Property scope" value={scope} onChange={e=>setScope(e.target.value as typeof scope)}>
-              <NativeSelectOption value="note">This note</NativeSelectOption>
-              {context?.collection && note && <NativeSelectOption value="collection">Collection</NativeSelectOption>}
-              <NativeSelectOption value="vault">Vault</NativeSelectOption>
-            </NativeSelect>
-            <Button
-              disabled={!context || savingField}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={addProp}
-            >
-              Add
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="text-muted-foreground"
-              onClick={cancelAddProp}
-              aria-label="Cancel adding property"
-            >
-              <IconX />
-            </Button>
-          </div>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="mt-1 text-muted-foreground"
-            onClick={() => setAddingProp(true)}
-          >
-            <IconPlus /> Add property
-          </Button>
-        )}
-      </div>
-    ) : (
-      <Button
-        variant="ghost"
-        size="sm"
-        className="mb-3 text-muted-foreground"
-        onClick={() => setAddingProp(true)}
-      >
-        <IconPlus /> Add property
-      </Button>
     );
   }
 
@@ -1146,56 +853,68 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
               )}
             </span>
             {/* Write/Read toggle — the other view modes live in the menu below */}
-            <IconTip
-              label={reading ? "Write" : "Read"}
-              onClick={() => setViewAndRemember(reading ? "write" : "preview")}
-              active={reading}
-              className="bg-transparent text-muted-foreground hover:bg-accent"
-            >
-              {reading ? <IconPencil size={16} /> : <IconEye size={16} />}
-            </IconTip>
+            {!taskPage && (
+              <IconTip
+                label={reading ? "Write" : "Read"}
+                onClick={() => setViewAndRemember(reading ? "write" : "preview")}
+                active={reading}
+                className="bg-transparent text-muted-foreground hover:bg-accent"
+              >
+                {reading ? <IconPencil size={16} /> : <IconEye size={16} />}
+              </IconTip>
+            )}
             {saveState === "error" && <span role="status" className="text-xs text-destructive">Save failed</span>}
             {/* Vertical-dot actions dropdown */}
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground" aria-label="Note actions" />}>
+              <DropdownMenuTrigger ref={noteActions} render={<Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground" aria-label={taskPage ? "Task database actions" : "Note actions"} />}>
                 <IconDotsVertical size={16} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
-                {/* View mode */}
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">View</DropdownMenuLabel>
-                  {(["edit", "split"] as const).map((v) => (
-                    <DropdownMenuItem key={v} onClick={() => setViewAndRemember(v)}>
-                      <span className={cn("flex w-full items-center justify-between", view === v && "font-medium")}>
-                        {{ edit: "Markdown", split: "Split" }[v]}
-                        {view === v && <span className="text-primary">✓</span>}
-                      </span>
-                    </DropdownMenuItem>
-                  ))}
-                  {note && (
-                    <DropdownMenuItem onClick={toggleFullWidth}>
-                      <span className={cn("flex w-full items-center justify-between", fullWidth && "font-medium")}>
-                        Full width
-                        {fullWidth && <span className="text-primary">✓</span>}
-                      </span>
-                    </DropdownMenuItem>
+                {!taskPage && <>
+                  {!reading && !taskPanel && (!properties.keys.length || !showProps) && (
+                    <>
+                      <DropdownMenuItem onClick={() => { if (noteActions.current) properties.add(noteActions.current); }}>
+                        <IconPlus size={14} /> Add property
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                    </>
                   )}
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                {/* Kind */}
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Kind</DropdownMenuLabel>
-                  {(["note", "wiki", "index"] as const).map((k) => (
-                    <DropdownMenuItem key={k} onClick={() => handleChangeKind(k)}>
-                      <span className={cn("flex w-full items-center gap-2", kind === k && "font-medium")}>
-                        <span className="size-1.5 shrink-0 rounded-full" style={{ background: KIND_COLOR[k] }} />
-                        {k}
-                        {kind === k && <span className="ml-auto text-primary">✓</span>}
-                      </span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-                {note && <DropdownMenuSeparator />}
+                  {/* View mode */}
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">View</DropdownMenuLabel>
+                    {(["edit", "split"] as const).map((v) => (
+                      <DropdownMenuItem key={v} onClick={() => setViewAndRemember(view === v ? "write" : v)}>
+                        <span className={cn("flex w-full items-center justify-between", view === v && "font-medium")}>
+                          {{ edit: "Markdown", split: "Split" }[v]}
+                          {view === v && <span className="text-primary">✓</span>}
+                        </span>
+                      </DropdownMenuItem>
+                    ))}
+                    {note && (
+                      <DropdownMenuItem onClick={toggleFullWidth}>
+                        <span className={cn("flex w-full items-center justify-between", fullWidth && "font-medium")}>
+                          Full width
+                          {fullWidth && <span className="text-primary">✓</span>}
+                        </span>
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  {/* Kind */}
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Kind</DropdownMenuLabel>
+                    {(["note", "wiki", "index"] as const).map((k) => (
+                      <DropdownMenuItem key={k} onClick={() => handleChangeKind(k)}>
+                        <span className={cn("flex w-full items-center gap-2", kind === k && "font-medium")}>
+                          <span className="size-1.5 shrink-0 rounded-full" style={{ background: KIND_COLOR[k] }} />
+                          {k}
+                          {kind === k && <span className="ml-auto text-primary">✓</span>}
+                        </span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                  {note && <DropdownMenuSeparator />}
+                </>}
                 {/* Bookmark */}
                 {note && (
                   <DropdownMenuItem onClick={() => { if (bookmark) void removeBookmark(); else openBookmarkDialog(); }}>
@@ -1210,8 +929,8 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
                     {pinned ? "Unpin" : "Pin to sidebar"}
                   </DropdownMenuItem>
                 )}
-                {note && !isTaskNote && (
-                  <DropdownMenuItem disabled={!context} onClick={() => void turnIntoTask()}>
+                {note && !taskPage && !isTaskNote && (
+                  <DropdownMenuItem disabled={!properties.ready} onClick={() => void turnIntoTask()}>
                     <IconChecklist size={14} className="mr-2" />
                     Turn into task
                   </DropdownMenuItem>
@@ -1226,6 +945,7 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
+            {!taskPage && properties.popover}
           </div>
         </div>
 
@@ -1238,13 +958,17 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
 
         {/* body */}
         <div className={cn("flex min-h-0 flex-1", showEdit && showPreview && "flex-col md:flex-row")}>
+          {taskPage && note && note.id === initial?.id && (
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 sm:px-6">
+              {titleInputJSX()}
+              <ProjectTasks key={note.id} projectId={note.id} defs={globalDefs} />
+            </div>
+          )}
           {showWrite && (
             <div className="w-full overflow-y-auto px-6 py-2">
               <div className={cn("mx-auto w-full", !fullWidth && "max-w-[88ch]")}>
                 {titleInputJSX()}
-                {propsToggleJSX()}
-                {showProps && renderPropertyEditor()}
-                {taskPanel}
+                {renderProperties()}
                 <RichTextEditor
                   noteId={note?.id ?? "new"}
                   markdown={fm.body}
@@ -1265,9 +989,7 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
             >
               <div className={cn("mx-auto w-full", !fullWidth && "max-w-[88ch]")}>
                 {titleInputJSX()}
-                {propsToggleJSX()}
-                {showProps && renderPropertyEditor()}
-                {taskPanel}
+                {renderProperties()}
                 <textarea
                 ref={textareaRef}
                 className="editor"
@@ -1325,19 +1047,24 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
             <div className={cn("min-h-0 overflow-y-auto px-6 py-4", showEdit ? "h-1/2 w-full md:h-auto md:w-1/2" : "w-full")}>
               <div className={cn("mx-auto w-full", !fullWidth && "max-w-[88ch]")}>
                 {!showEdit && titleInputJSX()}
-                {!showEdit && projectTasks}
-                {propKeys.length > 0 && (
-                <div className="mb-4 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-[13px]">
-                  {propKeys.map((key) => {
+                {readKeys.length > 0 && (
+                <div className="mb-4 border-b border-border/70 pb-3 text-[13px]">
+                  {readKeys.map((key) => {
                     const value = fm.props[key];
-                    const text = typeof value === "boolean"
-                      ? (value ? "✓" : "—")
-                      : Array.isArray(value) ? value.join(", ") : String(value ?? "");
+                    const type = propType(key);
+                    const label = key === "end_date" ? "End date" : key;
+                    const text = type === "date" && isNoteDate(value) ? format(noteDateToDate(value), "MMM d, yyyy")
+                      : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value ?? "");
                     return (
-                      <div key={key} className="contents">
-                        <span className="font-medium text-muted-foreground">{key}</span>
-                        <span className="truncate">{text || "—"}</span>
-                      </div>
+                      <PropertyRow key={key} label={label} type={type}>
+                        <div className="flex min-w-0 flex-wrap gap-1 px-2 py-1 wrap-anywhere">
+                          {!text ? <span className="text-muted-foreground">Empty</span>
+                            : Array.isArray(value) ? value.map((item, index) => (
+                              <span key={index} className={chipClass(key, item)}>{item}</span>
+                            )) : type === "select" || key === "status" || key === "priority"
+                              ? <span className={chipClass(key, text)}>{text}</span> : text}
+                        </div>
+                      </PropertyRow>
                     );
                   })}
                 </div>
@@ -1354,8 +1081,8 @@ export function NoteClient({ initial, allNotes: initialAll, draftDate, initialVi
       </div>
 
       {/* right note details panel */}
-      {note && showLinks && wideLinks && <aside aria-label="Note details" className="flex w-64 shrink-0 flex-col overflow-hidden border-l border-border bg-background">{noteDetailsPanel()}</aside>}
-      {note && !wideLinks && <Sheet open={showLinks} onOpenChange={setShowLinks}><SheetContent side="right" className="w-72 bg-background p-0" showCloseButton={false}><SheetTitle className="sr-only">Note details</SheetTitle>{noteDetailsPanel()}</SheetContent></Sheet>}
+      {!taskPage && note && showLinks && wideLinks && <aside aria-label="Note details" className="flex w-64 shrink-0 flex-col overflow-hidden border-l border-border bg-background">{noteDetailsPanel()}</aside>}
+      {!taskPage && note && !wideLinks && <Sheet open={showLinks} onOpenChange={setShowLinks}><SheetContent side="right" className="w-72 bg-background p-0" showCloseButton={false}><SheetTitle className="sr-only">Note details</SheetTitle>{noteDetailsPanel()}</SheetContent></Sheet>}
 
       {/* create missing note dialog */}
       <Dialog open={!!taskConversion && taskConversion.id === note?.id} onOpenChange={(open) => { if (!open) setTaskConversion(null); }}>

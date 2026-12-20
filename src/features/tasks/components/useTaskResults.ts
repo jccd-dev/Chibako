@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { TaskResult } from "@/features/tasks/tasks";
+import type { TaskProperty, TaskResult } from "@/features/tasks/tasks";
 
 export type TaskParams = Record<string, string | undefined>;
 
@@ -15,9 +15,10 @@ interface Results {
   more: boolean;
   counts?: TaskCounts;
   folders?: string[];
+  properties?: TaskProperty[];
 }
 
-/** Fetches the first `count` rows in pages of at most 100, with column counts and task folders on the first page when asked. */
+/** Fetches the first `count` rows in pages of at most 100, with column counts, task folders and properties on the first page when asked. */
 async function loadRows(params: TaskParams, count: number, withCounts: boolean, signal: AbortSignal): Promise<Results> {
   const result: Results = { tasks: [], more: true };
   while (result.more && result.tasks.length < count) {
@@ -34,6 +35,7 @@ async function loadRows(params: TaskParams, count: number, withCounts: boolean, 
     result.more = page.more;
     result.counts ??= page.counts;
     result.folders ??= page.folders;
+    result.properties ??= page.properties;
   }
   return result;
 }
@@ -65,6 +67,7 @@ export function useTaskResults(params: TaskParams, pageSize: number, refreshKey:
             more: false,
             counts: current?.key === key ? current.counts : undefined,
             folders: current?.folders,
+            properties: current?.properties,
             error: true,
           }));
         }
@@ -92,8 +95,9 @@ export function useTaskResults(params: TaskParams, pageSize: number, refreshKey:
     tasks: current?.tasks ?? [],
     more: Boolean(current?.more),
     counts: current?.counts,
-    // Folders ignore the filters, so the last list holds while a filtered query loads.
+    // Folders and properties ignore the filters, so the last lists hold while a filtered query loads.
     folders: state?.folders,
+    properties: state?.properties,
     loading: !current,
     error: Boolean(current?.error),
     loadedRefresh: current?.refreshKey ?? -1,

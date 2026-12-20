@@ -170,8 +170,8 @@ export function ProjectWorkflowDialog({ project, defs, onClose, onSaved }: {
     <Dialog open onOpenChange={(open) => { if (!open && !saving && !drag) onClose(); }}>
       <DialogContent ref={dialogRef} className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Project workflow</DialogTitle>
-          <DialogDescription>Each status counts as Not started, In progress or Done across all projects. Tasks keep values you remove.</DialogDescription>
+          <DialogTitle>Task page workflow</DialogTitle>
+          <DialogDescription>Each status counts as Not started, In progress or Done across all task pages. Tasks keep values you remove.</DialogDescription>
         </DialogHeader>
         {validationError && (
           <p role="alert" className="rounded-lg bg-[var(--pastel-rose-bg)] px-3 py-2 text-xs font-medium text-[var(--pastel-rose-fg)]">

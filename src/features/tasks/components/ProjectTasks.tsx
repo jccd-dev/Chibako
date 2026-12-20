@@ -49,7 +49,7 @@ export function ProjectTasks({ projectId, defs = [] }: { projectId: string; defs
   if (failed) {
     return (
       <div role="alert" className="my-4 flex items-center gap-3 border-t border-border/50 pt-3 text-xs text-muted-foreground">
-        <span>Could not load project tasks.</span>
+        <span>Could not load this task page.</span>
         <Button size="sm" variant="outline" onClick={reload}>Retry loading tasks</Button>
       </div>
     );
@@ -58,8 +58,8 @@ export function ProjectTasks({ projectId, defs = [] }: { projectId: string; defs
 
   return (
     <section
-      aria-label="Project tasks"
-      className="my-5 flex min-w-0 flex-col border-t border-border/50 pt-4"
+      aria-label="Task page"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <TaskWorkspace
         base={{ view: "all", project: projectId }}
@@ -70,7 +70,6 @@ export function ProjectTasks({ projectId, defs = [] }: { projectId: string; defs
         onProjectUpdated={(updated) => setPage({ enabled: true, project: updated })}
         title={(
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <h2 className="text-sm font-semibold tracking-tight text-foreground">Project tasks</h2>
             <Link
               className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground hover:underline"
               href={`/app/tasks?project=${projectId}`}

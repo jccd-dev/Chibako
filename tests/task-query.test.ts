@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { getDb } from "../src/lib/db";
 import { createNote, updateNote } from "../src/lib/notes";
 import { configureProject, enableProject } from "../src/features/tasks/projects";
-import { countTaskColumns, queryDatedNotes, queryTasks, taskFolders, type TaskQuery } from "../src/features/tasks/tasks";
+import { countTaskColumns, queryDatedNotes, queryTasks, taskFolders, taskProperties, type TaskQuery } from "../src/features/tasks/tasks";
 
 const vault = mkdtempSync(join(tmpdir(), "chibako-task-query-"));
 process.env.CHIBAKO_DATA_DIR = vault;
@@ -86,4 +86,21 @@ test("calendar ranges overlap the period, keep ordinary notes and follow moved t
   updateNote(span.id, { folder: "Moved/Deep" });
   assert.deepEqual(dated({ view: "all", project: project.id, folder: "Moved" }), ["Span 2026-03-28..2026-04-02"]);
   assert.deepEqual(dated({ view: "notes", folder: "A" }), []);
+});
+
+test("card properties list what tasks in scope hold, project fields first", () => {
+  const project = createNote({ title: "Card fields" });
+  enableProject(project.id);
+  configureProject(project.id, { statuses: [{ name: "Not started", group: "todo" }], fields: [{ name: "estimate", type: "number" }] }, 1);
+  const task = (title: string, properties: Record<string, string | number | boolean | string[]>) =>
+    createNote({ title, folder: "Cards", properties: { type: "task", task_project_id: project.id, ...properties } });
+  task("card one", { status: "Not started", priority: "High", "Due date": "2026-12-20", zed: ["a"], blank: "", none: [] });
+  task("card two", { "Año": "x", done: true, effort: 2.5, estimate: 3 });
+  createNote({ title: "card note", folder: "Cards", properties: { outside: "note" } });
+  createNote({ title: "card inbox", folder: "Cards", properties: { type: "task", elsewhere: "x" } });
+  assert.deepEqual(taskProperties({ view: "all", project: project.id, folder: "Nowhere" }), [
+    { name: "estimate", type: "number" }, { name: "Año", type: "string" }, { name: "done", type: "checkbox" },
+    { name: "Due date", type: "date" }, { name: "effort", type: "number" }, { name: "zed", type: "list" },
+  ]);
+  assert.deepEqual(taskProperties({ view: "inbox" }).map((p) => p.name), ["elsewhere"]);
 });

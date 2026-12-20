@@ -117,7 +117,7 @@ test("project membership follows note IDs and status writes reject stale revisio
   enableProject(second.id);
   assert.equal(getNote(first.id)?.content, "Project brief");
   assert.deepEqual(listTasks(null).tasks.map((task) => task.id), [original.id]);
-  assert.throws(() => updateNote(original.id, { folder: "Wrong", properties: { task_project_id: original.id } }), /active project/);
+  assert.throws(() => updateNote(original.id, { folder: "Wrong", properties: { task_project_id: original.id } }), /active task page/);
   assert.deepEqual(getNote(original.id), original);
   updateNote(original.id, { properties: { task_project_id: first.id } });
   updateNote(first.id, { title: "Renamed", folder: "Moved" });

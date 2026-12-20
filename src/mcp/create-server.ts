@@ -190,17 +190,17 @@ if (authorized(["notes:read"])) {
   }, ({ limit, offset }) => taskResult(() => projectPage(limit, offset)));
 
   server.registerTool("get_project", {
-    title: "Get project", description: "Read the project's workflow, exact statuses, completion groups and typed fields.",
+    title: "Get project", description: "Read the task page's workflow, exact statuses, completion groups and typed fields.",
     inputSchema: z.object({ id: taskId }).strict(), annotations: READ_ONLY,
   }, ({ id }) => taskResult(() => {
     const project = getProject(id);
-    if (!project) throw new NoteInputError("Project not found.", 404);
+    if (!project) throw new NoteInputError("Task page not found.", 404);
     return { ...project, statuses: taskStatuses(project, getPropertyDefs()) };
   }));
 
   server.registerTool("list_tasks", {
     title: "List tasks",
-    description: "Omit project_id for all tasks or use null for Inbox. Match exact status, status_group, priority, completed, inclusive date overlap and exact field values. Use content_revision for edits.",
+    description: "Omit project_id for all tasks or use null for tasks with no task page. Match exact status, status_group, priority, completed, inclusive date overlap and exact field values. Use content_revision for edits.",
     inputSchema: z.object({ ...taskFilters, ...page }).strict(), annotations: READ_ONLY,
   }, ({ project_id, limit, offset, status, status_group, ...filters }) =>
     taskResult(() => listTasks(project_id, limit, offset, { ...filters, exactStatus: status, group: status_group })));
@@ -220,7 +220,7 @@ if (authorized(["notes:read"])) {
 
 if (authorized(["notes:write"])) {
   server.registerTool("create_task", {
-    title: "Create task", description: "Create a task in Tasks/ by default. Omit project_id for Inbox. Status defaults to the first workflow choice.",
+    title: "Create task", description: "Create a task in Tasks/ by default. Omit project_id for no task page. Status defaults to the first workflow choice.",
     inputSchema: z.object({ title: label, folder: z.string().max(512).optional(), ...changes, project_id: taskId.nullable().optional() }).strict(), annotations: MUTATING,
   }, (args) => taskResult(() => saveTask(args)));
 
@@ -230,7 +230,7 @@ if (authorized(["notes:write"])) {
   }, (args) => taskResult(() => saveTask(args)));
 
   server.registerTool("move_task", {
-    title: "Move task", description: "Reassign a task by project_id (null for Inbox), keeping the note in its current folder. Supply a compatible status and destination fields when needed. Null clears an incompatible field.",
+    title: "Move task", description: "Reassign a task by project_id (null for no task page), keeping the note in its current folder. Supply a compatible status and destination fields when needed. Null clears an incompatible field.",
     inputSchema: z.object({ ...revision, project_id: taskId.nullable(), status: changes.status, fields: changes.fields }).strict(),
     annotations: MUTATING,
   }, (args) => taskResult(() => saveTask(args)));

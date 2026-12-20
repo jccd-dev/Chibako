@@ -1,5 +1,6 @@
 "use client";
 
+import { PropertyRow } from "@/components/PropertyRow";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -118,9 +119,11 @@ function Value({
   change: (row: CollectionRow, name: string, value: PropValue) => void;
 }) {
   const value = row.properties[field.name];
+  const id = `collection-${row.id}-${field.name}`;
   if (field.type === "checkbox" && (value === undefined || typeof value === "boolean"))
     return (
       <Checkbox
+        id={id}
         aria-label={`${row.title} ${field.name}`}
         disabled={busy}
         checked={value === true}
@@ -130,6 +133,8 @@ function Value({
   if (field.type === "select" && (value === undefined || typeof value === "string"))
     return (
       <NativeSelect
+        className="max-w-full [&_select]:truncate [&_select]:border-transparent [&_select]:bg-muted [&_select]:pl-2 [&_select]:hover:bg-accent"
+        id={id}
         aria-label={`${row.title} ${field.name}`}
         disabled={busy}
         value={typeof value === "string" ? value : ""}
@@ -151,7 +156,7 @@ function Value({
       </NativeSelect>
     );
   return (
-    <span className="text-sm text-muted-foreground">
+    <span className="px-2 text-sm wrap-anywhere">
       {Array.isArray(value)
         ? value.join(", ")
         : value === undefined
@@ -234,7 +239,7 @@ function BoardColumn({
       {result?.rows.map((row) => (
         <article
           key={row.id}
-          className="mb-2 grid gap-3 rounded-md border border-border bg-background p-3"
+          className="mb-2 grid min-w-0 gap-0.5 rounded-md border border-border bg-background p-3"
         >
           <Link
             className="text-sm font-medium hover:underline"
@@ -243,23 +248,19 @@ function BoardColumn({
             {row.title}
           </Link>
           {fields.map((field) => (
-            <label
-              key={field.name}
-              className="grid gap-1 text-xs text-muted-foreground"
-            >
-              {field.name}
+            <PropertyRow key={field.name} label={field.name} type={field.type}
+              htmlFor={["checkbox", "select"].includes(field.type) ? `collection-${row.id}-${field.name}` : undefined}>
               <Value
                 row={row}
                 field={field}
                 busy={props.pending.has(row.id) || loading}
                 change={props.change}
               />
-            </label>
+            </PropertyRow>
           ))}
           {props.view.groupBy &&
             !fields.some((field) => field.name === props.view.groupBy) && (
-              <label className="grid gap-1 text-xs text-muted-foreground">
-                Move to
+              <PropertyRow label="Move to" type="select" htmlFor={`collection-${row.id}-${props.view.groupBy}`}>
                 <Value
                   row={row}
                   field={props.collection.fields.find(
@@ -268,7 +269,7 @@ function BoardColumn({
                   busy={props.pending.has(row.id) || loading}
                   change={props.change}
                 />
-              </label>
+              </PropertyRow>
             )}
         </article>
       ))}

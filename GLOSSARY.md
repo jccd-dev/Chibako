@@ -52,6 +52,12 @@ _Avoid_: Schedule, planner
 
 ### Retrieval
 
+**Task page**:
+A note that owns a list of tasks with its own statuses and fields, made from a
+folder's **Task page** action. A task belongs to at most one; the rest show under
+"No task page". Code, REST and MCP call it a project (`task_project_id`).
+_Avoid_: Project, Inbox (in the UI)
+
 **Search**:
 Deterministic keyword lookup over note titles and bodies, returning matching
 notes with highlighted snippets.

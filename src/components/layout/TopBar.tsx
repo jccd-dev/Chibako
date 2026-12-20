@@ -29,7 +29,7 @@ export function TopBar({
   const pathname = usePathname();
   const { toggle } = useTheme();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [linksOpen, setLinksOpen] = useState(false);
+  const [linksOpen, setLinksOpen] = useState<boolean | null>(false);
   const onNotePage = pathname?.startsWith("/app/note") ?? false;
   const onFinance = pathname === "/app/finance";
 
@@ -42,7 +42,7 @@ export function TopBar({
     };
     const onOpenShortcuts = () => setShortcutsOpen(true);
     const onLinksState = (e: Event) =>
-      setLinksOpen(Boolean((e as CustomEvent).detail));
+      setLinksOpen((e as CustomEvent<boolean | null>).detail);
     window.addEventListener("keydown", onKey);
     window.addEventListener("chibako:open-shortcuts", onOpenShortcuts);
     window.addEventListener("chibako:links-open", onLinksState);
@@ -81,7 +81,7 @@ export function TopBar({
         >
           <IconKeyboard size={15} />
         </IconTip>
-        {onNotePage && (
+        {onNotePage && linksOpen !== null && (
           <IconTip
             label={linksOpen ? "Hide note details" : "Show note details"}
             onClick={() =>

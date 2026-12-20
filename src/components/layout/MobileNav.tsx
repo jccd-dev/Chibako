@@ -76,11 +76,12 @@ export function MobileNav({
   const router = useRouter();
   const { theme, toggle } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [linksOpen, setLinksOpen] = useState(false);
+  const [linksOpen, setLinksOpen] = useState<boolean | null>(false);
 
   const onFinance = pathname === "/app/finance";
-  const onNotes = pathname === "/app/note" || pathname.startsWith("/app/note/");
-  const onTasks = pathname === "/app/tasks";
+  const database = pathname.startsWith("/app/note/") && linksOpen === null;
+  const onNotes = !database && (pathname === "/app/note" || pathname.startsWith("/app/note/"));
+  const onTasks = pathname === "/app/tasks" || database;
   const onCalendar = pathname === "/app/calendar";
   const financeTabParam = searchParams.get("tab");
   const financeTab: FinanceTab = isFinanceTab(financeTabParam) ? financeTabParam : "overview";
@@ -94,7 +95,7 @@ export function MobileNav({
   }
 
   useEffect(() => {
-    const onLinksState = (e: Event) => setLinksOpen(Boolean((e as CustomEvent).detail));
+    const onLinksState = (e: Event) => setLinksOpen((e as CustomEvent<boolean | null>).detail);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMenuOpen(false);
     };
@@ -129,7 +130,7 @@ export function MobileNav({
       { id: "home", label: "Home", Icon: IconHome, href: "/app", active: false },
       { id: "files", label: "Files", Icon: IconFile, active: true, onClick: onOpenFiles },
       { id: "search", label: "Search notes", Icon: IconSearch, onClick: openCommandPalette },
-      { id: "details", label: "Note details", Icon: IconListDetails, active: linksOpen, onClick: () => window.dispatchEvent(new Event("chibako:toggle-links")) },
+      { id: "details", label: "Note details", Icon: IconListDetails, active: Boolean(linksOpen), onClick: () => window.dispatchEvent(new Event("chibako:toggle-links")) },
       { id: "all", label: "All navigation", Icon: IconLayoutGrid, active: menuOpen, isMenu: true },
     ];
     ctaLabel = "New note";

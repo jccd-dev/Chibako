@@ -4,7 +4,7 @@ import { NoteInputError } from "../../lib/note-errors";
 import { isNoteDate } from "../calendar/note-dates";
 import { getPropertyDefs } from "../../lib/properties";
 import type { ProjectConfigInput } from "./project-config";
-import { DEFAULT_TASK_STATUSES, taskStatuses, type ProjectConfig } from "./workflow";
+import { DEFAULT_TASK_STATUSES, NO_TASK_PAGE, taskStatuses, type ProjectConfig } from "./workflow";
 
 export interface ProjectChoice extends ProjectConfig {
   id: string;
@@ -62,8 +62,8 @@ export function configureProject(id: string, config: ProjectConfigInput, revisio
     WHERE note_id = ? AND revision = ? AND note_id IN (SELECT id FROM notes WHERE deleted_at IS NULL)`).run(JSON.stringify(config), id, revision);
   if (!result.changes) {
     throw isProject(id)
-      ? new NoteInputError("This project's workflow changed elsewhere. Reload it before saving.", 409)
-      : new NoteInputError("Project not found.", 404);
+      ? new NoteInputError("This task page's workflow changed elsewhere. Reload it before saving.", 409)
+      : new NoteInputError("Task page not found.", 404);
   }
   return getProject(id)!;
 }
@@ -72,10 +72,10 @@ export function validateTaskProperties(id: string, next: NoteProperties, previou
   const project = next.task_project_id;
   const task = String(next.type).toLowerCase() === "task";
   const moved = project !== previous?.task_project_id;
-  if (task && next.type !== previous?.type && isProject(id)) throw new NoteInputError("A project cannot be a task.");
+  if (task && next.type !== previous?.type && isProject(id)) throw new NoteInputError("A task page cannot be a task.");
   if (project !== undefined && (moved || next.type !== previous?.type)) {
-    if (!task) throw new NoteInputError("Move this task to Inbox before changing its type.");
-    if (typeof project !== "string" || !isProject(project)) throw new NoteInputError("Choose an active project for this task.");
+    if (!task) throw new NoteInputError(`Move this task to “${NO_TASK_PAGE}” before changing its type.`);
+    if (typeof project !== "string" || !isProject(project)) throw new NoteInputError("Choose an active task page for this task.");
   }
   if (!task) return;
   const config = typeof project === "string" ? getProject(project) : null;
@@ -101,7 +101,7 @@ export function validateTaskProperties(id: string, next: NoteProperties, previou
 
 
 export function projectStatusCounts(id: string): Array<{ status: string | null; count: number }> {
-  if (!isProject(id)) throw new NoteInputError("Project not found.", 404);
+  if (!isProject(id)) throw new NoteInputError("Task page not found.", 404);
   return getDb().prepare(`SELECT json_extract(properties, '$.status') AS status, count(*) AS count FROM notes
     WHERE deleted_at IS NULL AND lower(json_extract(properties, '$.type')) = 'task'
     AND json_extract(properties, '$.task_project_id') = ? GROUP BY 1`).all(id) as Array<{ status: string | null; count: number }>;

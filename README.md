@@ -334,7 +334,7 @@ its status choices and typed fields. Both `list_projects` and `list_tasks` take
 Use `get_task` for current properties and `read_note` for Markdown with the same ID.
 
 `list_tasks` and `get_task_overview` accept `project_id` (omit for all, null for
-Inbox), exact `status`, `status_group` (todo, doing, done), `completed`, `priority`,
+tasks with no task page), exact `status`, `status_group` (todo, doing, done), `completed`, `priority`,
 `fields` (exact key/value matches) and inclusive `from` / `to` date overlap.
 Pass your local `today` as YYYY-MM-DD to the overview. It counts unfinished
 tasks ending before today, covering today and starting in the next six days.

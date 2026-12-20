@@ -8,7 +8,7 @@ const query = z.object({ project: z.string().uuid().optional(), preview: z.liter
 
 export const GET = withAuth("notes:read", async (req) => {
   const parsed = query.safeParse(Object.fromEntries(req.nextUrl.searchParams));
-  if (!parsed.success) return Response.json({ error: "Invalid project query" }, { status: 400 });
+  if (!parsed.success) return Response.json({ error: "Invalid task page query" }, { status: 400 });
   const { project } = parsed.data;
   if (!project) return Response.json({ projects: listProjects() });
   const choice = getProject(project);
@@ -18,7 +18,7 @@ export const GET = withAuth("notes:read", async (req) => {
 export const POST = withAuth("notes:write", async (req) => {
   const parsed = z.union([z.object({ id: z.string().uuid() }).strict(), z.object({ folder: z.string().max(512) }).strict()])
     .safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return Response.json({ error: "Invalid project note" }, { status: 400 });
+  if (!parsed.success) return Response.json({ error: "Invalid task page note" }, { status: 400 });
   if ("folder" in parsed.data) return Response.json({ enabled: true, note: { id: openTaskPage(parsed.data.folder) } });
   enableProject(parsed.data.id);
   return Response.json({ enabled: true });
@@ -32,6 +32,6 @@ const configBody = z.object({
 
 export const PATCH = withAuth("notes:write", async (req) => {
   const parsed = configBody.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? "Invalid project workflow" }, { status: 400 });
+  if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? "Invalid task page workflow" }, { status: 400 });
   return Response.json({ project: configureProject(parsed.data.id, parsed.data.config, parsed.data.revision) });
 });

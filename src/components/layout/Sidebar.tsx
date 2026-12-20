@@ -215,7 +215,9 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
     try {
       const data = await request("/api/task-projects", "POST", { folder });
       if (!data.note) throw new Error("Could not open the task page.");
-      router.push(`/app/note/${data.note.id}`);
+      const destination = `/app/note/${data.note.id}`;
+      if (pathname === destination) router.refresh();
+      else router.push(destination);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not open the task page."); }
     finally { setBusy(false); }
   }

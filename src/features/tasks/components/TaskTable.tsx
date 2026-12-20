@@ -18,9 +18,11 @@ import { isNoteDate, noteDateToDate } from "@/features/calendar/note-dates";
 import { DragOverlay } from "@/components/dnd/DragOverlay";
 import { usePointerDrag } from "@/components/dnd/use-pointer-drag";
 import { Button } from "@/components/ui/button";
+import { ContextMenuTrigger } from "@/components/ui/context-menu";
 import { LoadingSkeleton } from "@/components/LoadingStatus";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { TaskContextMenu } from "./TaskContextMenu";
 import { TaskStatusSelect } from "./TaskStatusSelect";
 import { useTaskResults } from "./useTaskResults";
 import { formatLocalIsoDate, isPastDueDate, PASTEL_TONE_CLASSES, priorityTone } from "./task-tones";
@@ -35,7 +37,7 @@ const text = (task: TaskResult, key: string) => {
 
 const DATE_FORMATTER = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-function formatDate(value: string) {
+export function formatDate(value: string) {
   return isNoteDate(value) ? DATE_FORMATTER.format(noteDateToDate(value)) : value;
 }
 
@@ -223,10 +225,8 @@ export function TaskTable({ context, sort, dir, onSort }: {
     const priorityStyles = priority ? PASTEL_TONE_CLASSES[priorityTone(priority)] : null;
 
     return (
-      <TableRow
-        key={task.id}
-        className="border-b border-border/60 transition-colors hover:bg-primary/5"
-      >
+      <TaskContextMenu key={task.id} task={task} disabled={context.pending.has(task.id)}>
+      <ContextMenuTrigger render={<TableRow className="border-b border-border/60 transition-colors hover:bg-primary/5" />}>
         <TableCell className="px-3 py-2">
           <button
             type="button"
@@ -281,12 +281,13 @@ export function TaskTable({ context, sort, dir, onSort }: {
             </span>
           </span>
         </TableCell>
-      </TableRow>
+      </ContextMenuTrigger>
+      </TaskContextMenu>
     );
   }
 
   return (
-    <div ref={scrollRef} className={cn("min-h-0 overflow-auto pb-4", context.embedded ? "max-h-[40rem]" : "flex-1 px-4 sm:px-6")} data-testid="tasks-table">
+    <div ref={scrollRef} className={cn("min-h-0 flex-1 overflow-auto pb-4", !context.embedded && "px-4 sm:px-6")} data-testid="tasks-table">
       <p aria-live="polite" className="sr-only">{announcement}</p>
       {!context.showHeaderCounts && total !== undefined && (
         <div className="mb-2 flex items-center justify-between">
@@ -409,7 +410,7 @@ export function TaskTable({ context, sort, dir, onSort }: {
                                 {header("priority", "Priority", "w-[13%]")}
                                 {header("date", "Date", "w-[26%]")}
                                 {context.showProject
-                                  ? <TableHead className="h-9 w-[16%] px-3 text-xs font-medium text-muted-foreground">Project</TableHead>
+                                  ? <TableHead className="h-9 w-[16%] px-3 text-xs font-medium text-muted-foreground">Task page</TableHead>
                                   : header("folder", "Folder", "w-[16%]")}
                               </TableRow>
                             </TableHeader>
@@ -470,7 +471,7 @@ export function TaskTable({ context, sort, dir, onSort }: {
                     {header("priority", "Priority", "w-[13%]")}
                     {header("date", "Date", "w-[26%]")}
                     {context.showProject
-                      ? <TableHead className="h-9 w-[16%] px-3 text-xs font-medium text-muted-foreground">Project</TableHead>
+                      ? <TableHead className="h-9 w-[16%] px-3 text-xs font-medium text-muted-foreground">Task page</TableHead>
                       : header("folder", "Folder", "w-[16%]")}
                   </TableRow>
                 </TableHeader>

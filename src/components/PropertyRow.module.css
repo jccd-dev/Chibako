@@ -1,0 +1,47 @@
+.value {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.value > :is(button, input):not([role="checkbox"]) {
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-start;
+  border-color: transparent;
+  background: transparent;
+  padding-inline: 0.5rem;
+  box-shadow: none;
+
+  &:hover,
+  &[aria-expanded="true"] {
+    background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  }
+
+  &[aria-invalid="true"] {
+    border-color: var(--destructive);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+
+  @media (pointer: coarse) {
+    min-height: 2.75rem;
+  }
+}
+
+.value > [role="checkbox"] {
+  margin-inline-start: 0.5rem;
+}
+
+@media (pointer: coarse) {
+  .value:has(> [role="checkbox"]) {
+    min-height: 2.75rem;
+  }
+
+  .value > [role="checkbox"]::after {
+    inset: -0.875rem;
+  }
+}

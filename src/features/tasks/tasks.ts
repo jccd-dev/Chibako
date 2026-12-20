@@ -3,11 +3,12 @@ import type { NoteProperties } from "../../lib/markdown";
 import { createNote, getNote, getNoteByPath, NOTE_SUMMARY_COLUMNS, toSummary, updateNote } from "../../lib/notes";
 import { NoteInputError } from "../../lib/note-errors";
 import { getPropertyDefs } from "../../lib/properties";
+import type { PropertyType } from "../../lib/property-types";
 import { datedNotes, isNoteDate, type DatedNote } from "../calendar/note-dates";
 import { folderChoices, isTask } from "../calendar/task-folder";
 import { normalizeFolder } from "../organization/folders";
 import { enableProject, getProject, listProjects, projectInFolder } from "./projects";
-import { STATUS_GROUP_LABELS, defaultStatusGroup, statusGroup, taskStatuses, type StatusGroup, type TaskStatus } from "./workflow";
+import { STATUS_GROUP_LABELS, TASK_KEYS, defaultStatusGroup, statusGroup, taskStatuses, type StatusGroup, type TaskStatus } from "./workflow";
 
 export const TASK_VIEWS = ["all", "inbox", "notes"] as const;
 export const TASK_SORTS = ["title", "status", "priority", "date", "folder", "updated"] as const;
@@ -201,6 +202,24 @@ export function taskFolders({ view, project }: TaskQuery): string[] {
   return folderChoices(rows.map((row) => row.folder));
 }
 
+/** A property beyond the built-in task ones, offered on board cards. */
+export interface TaskProperty { name: string; type: PropertyType }
+
+/** Properties the view's tasks have beyond the built-in ones, whatever else is filtered; a project's own fields come first. */
+export function taskProperties({ view, project }: TaskQuery): TaskProperty[] {
+  const { where, args } = scope({ view, project }, new Map());
+  // With max(), SQLite takes the other columns from the same row, so `json` is the type of `value`.
+  const rows = getDb().prepare(`SELECT p.key AS name, p.type AS json, max(p.value) AS value FROM notes, json_each(notes.properties) p
+    WHERE ${where.join(" AND ")} AND p.value NOT IN ('', '[]') GROUP BY p.key ORDER BY p.key COLLATE NOCASE`).all(args) as Array<{ name: string; json: string; value: unknown }>;
+  const types = new Map<string, PropertyType>((project ? getProject(project)?.fields : undefined)?.map((field) => [field.name, field.type]));
+  for (const { name, json, value } of rows) {
+    if (TASK_KEYS.includes(name) || types.has(name)) continue;
+    types.set(name, json === "array" ? "list" : json === "true" || json === "false" ? "checkbox"
+      : json === "integer" || json === "real" ? "number" : isNoteDate(value) ? "date" : "string");
+  }
+  return [...types].map(([name, type]) => ({ name, type }));
+}
+
 const CALENDAR_LIMIT = 2000;
 
 /** Dated notes under the same filters whose date or range overlaps `from`..`to` (inclusive), capped. */
@@ -282,10 +301,10 @@ export function saveTask(input: TaskPatch & ({ id: string; expected_revision: nu
     const { project_id, fields } = input;
     const projectId = project_id === undefined ? existing?.properties.task_project_id : project_id;
     const project = typeof projectId === "string" ? getProject(projectId) : null;
-    if (project_id && !project) throw new NoteInputError("Choose an active project for this task.");
+    if (project_id && !project) throw new NoteInputError("Choose an active task page for this task.");
     const properties: Fields = { ...fields };
     for (const name of Object.keys(properties)) {
-      if (!project?.fields.some((field) => field.name === name)) throw new NoteInputError("Choose a field defined by the project.");
+      if (!project?.fields.some((field) => field.name === name)) throw new NoteInputError("Choose a field defined by the task page.");
     }
     if (project_id !== undefined) properties.task_project_id = project_id;
     for (const key of ["status", "priority", "date", "end_date"] as const) {

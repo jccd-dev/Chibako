@@ -1,6 +1,12 @@
 import type { PropertyDef } from "../../lib/property-types";
 import type { CollectionView } from "./view-types";
 
+/** Keys with built-in behavior; their definitions cannot be customized. */
+export const PROTECTED_KEYS = new Set(["id", "title", "folder", "type", "date", "end_date", "task_project_id", "__proto__", "constructor", "prototype"]);
+
+/** Names a note can give its own properties. */
+export const LOCAL_NAME = /^(?!')[^:"\\\p{Cc}]{1,100}$/u;
+
 export interface CollectionConfig {
   enabled: boolean;
   fields: PropertyDef[];

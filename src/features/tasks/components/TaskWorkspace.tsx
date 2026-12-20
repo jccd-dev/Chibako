@@ -14,11 +14,13 @@ import {
 } from "@tabler/icons-react";
 import type { PropertyDef } from "@/lib/property-types";
 import type { ProjectChoice } from "@/features/tasks/projects";
-import type { TaskQuery, TaskResult } from "@/features/tasks/tasks";
+import type { TaskProperty, TaskQuery, TaskResult } from "@/features/tasks/tasks";
 import {
+  NO_TASK_PAGE,
   projectLabels,
   STATUS_GROUP_LABELS,
   statusFilterOptions,
+  statusScope,
   taskStatuses,
   type StatusGroup,
   type TaskStatus,
@@ -93,6 +95,8 @@ export interface OptimisticBoardMove {
 /** What the table and board need from the workspace: workflows, labels, ordering and the shared status change. */
 export interface WorkspaceContext {
   cardFields: readonly CardField[];
+  /** Added properties switched on for cards. */
+  cardProperties: TaskProperty[];
   embedded: boolean;
   params: TaskParams;
   refreshKey: number;
@@ -194,7 +198,7 @@ export function TaskWorkspace({
     [effectiveProjects, defs],
   );
   const labels = useMemo(() => projectLabels(effectiveProjects), [effectiveProjects]);
-  const projectLabel = useCallback((id: string | null) => id ? labels.get(id) ?? "Unavailable project" : "Inbox", [labels]);
+  const projectLabel = useCallback((id: string | null) => id ? labels.get(id) ?? "Unavailable task page" : NO_TASK_PAGE, [labels]);
   const statusOptions = useMemo(() => statusFilterOptions(project, defs, base.view !== "inbox"), [project, defs, base.view]);
   const priorityOptions = useMemo(() => defs.find((d) => d.name === "priority" && d.type === "select")?.options ?? [], [defs]);
 
@@ -360,11 +364,10 @@ export function TaskWorkspace({
   const open = useCallback((noteId: string) => setDrawer((d) => ({ key: d.key + 1, open: true, noteId, status: undefined })), []);
 
   useEffect(() => {
-    if (!isTasksPage) return;
     const onNewTask = () => create();
     window.addEventListener(NEW_TASK_EVENT, onNewTask);
     return () => window.removeEventListener(NEW_TASK_EVENT, onNewTask);
-  }, [isTasksPage, create]);
+  }, [create]);
 
   const resetFilters = useCallback(
     () => update({ folder: "", status: [], priority: [], sort: "title", dir: "asc" }),
@@ -443,7 +446,7 @@ export function TaskWorkspace({
     if (base.project) return void setStatus(task, column);
     const options = statusesOf(task).filter((s) => s.group === column).map((s) => s.name);
     if (options.includes(String(task.properties.status))) return;
-    if (!options.length) return void toast.error(`${projectLabel(task.project_id)} has no status counted as ${label}.`);
+    if (!options.length) return void toast.error(`No status counts as ${label} ${statusScope(task.project_id ? projectLabel(task.project_id) : undefined)}.`);
     if (options.length === 1) return void setStatus(task, options[0]);
     setChoice({ task, label, options, value: options[0] });
   }, [base.project, setStatus, statusesOf, projectLabel]);
@@ -542,6 +545,7 @@ export function TaskWorkspace({
   const { fields, toggle } = useCardProperties(storageKey);
   const context: WorkspaceContext = {
     cardFields: fields,
+    cardProperties: (summary.properties ?? []).filter(({ name }) => fields.includes(`field:${name}`)),
     embedded,
     params,
     refreshKey,
@@ -579,28 +583,6 @@ export function TaskWorkspace({
     return `/app/tasks${queryString}${queryString ? "&" : "?"}${layout}`;
   };
 
-  // A project narrows All tasks, so that tab stays current and leads back to every project.
-  const scopeLink = (queryString: string, label: string, active: boolean) => (
-      <Link
-        href={scopeUrl(queryString)}
-        onNavigate={(event) => {
-          // Next reuses the page for an address it already rendered, so the current tab resets its filters here.
-          if (!active || project) return;
-          event.preventDefault();
-          resetFilters();
-        }}
-        aria-current={active ? (project ? "true" : "page") : undefined}
-        className={cn(
-          "relative shrink-0 whitespace-nowrap border-b-2 px-2 py-2.5 text-sm pointer-coarse:py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-          active
-            ? "border-primary font-medium text-foreground"
-            : "border-transparent text-muted-foreground hover:text-foreground",
-        )}
-      >
-        {label}
-      </Link>
-  );
-
   const statusToneForFilter = useCallback((option: string): PastelTone => {
     const matchingCol = columns.find((col) => col.label.toLowerCase() === option.toLowerCase() || col.column?.toLowerCase() === option.toLowerCase());
     if (matchingCol) return matchingCol.tone;
@@ -611,7 +593,7 @@ export function TaskWorkspace({
   }, [columns, project, defs, inbox]);
 
   return (
-    <div className={cn("flex min-h-0 min-w-0 flex-col", isTasksPage ? "h-full bg-background" : "bg-transparent")}>
+    <div className={cn("flex min-h-0 min-w-0 flex-col", isTasksPage ? "h-full bg-background" : "flex-1 bg-transparent")}>
       {nav ?? (pageMode && (
         <header className="border-b border-border/60 bg-background">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-5 pb-3 sm:px-6">
@@ -623,7 +605,7 @@ export function TaskWorkspace({
                   className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:min-h-11"
                 >
                   <IconExternalLink className="size-3.5" aria-hidden="true" />
-                  <span>Open project note</span>
+                  <span>Open task page</span>
                 </Link>
               )}
             </div>
@@ -658,11 +640,6 @@ export function TaskWorkspace({
             </div>
             {newTaskButton}
           </div>
-
-          <nav aria-label="Task views" className="flex items-center gap-1 px-4 sm:px-6">
-            {scopeLink("", "All tasks", base.view === "all")}
-            {scopeLink("?view=inbox", "Inbox", base.view === "inbox")}
-          </nav>
         </header>
       ))}
 
@@ -697,21 +674,22 @@ export function TaskWorkspace({
               </ToggleGroupItem>
             </ToggleGroup>
 
-            {pageMode && base.view === "all" && projects.length > 0 && (
+            {pageMode && (projects.length > 0 || base.view === "inbox") && (
               <Select
-                items={{ "": "All projects", ...Object.fromEntries(labels) }}
-                value={project?.id ?? ""}
-                onValueChange={(id) => router.push(scopeUrl(id ? `?project=${id}` : ""))}
+                items={{ "": "All task pages", inbox: NO_TASK_PAGE, ...Object.fromEntries(labels) }}
+                value={project?.id ?? (base.view === "inbox" ? "inbox" : "")}
+                onValueChange={(id) => router.push(scopeUrl(id === "inbox" ? "?view=inbox" : id ? `?project=${id}` : ""))}
               >
                 <SelectTrigger
-                  aria-label="Filter by project"
+                  aria-label="Filter by task page"
                   icon={<IconSelector className="size-3.5 text-muted-foreground" />}
-                  className={cn(TOOLBAR_CONTROL, "max-w-56 min-w-0 pr-2 data-[size=default]:h-8 pointer-coarse:data-[size=default]:h-11 pointer-coarse:text-xs! [&_[data-slot=select-icon]]:opacity-100", project && TOOLBAR_CONTROL_ACTIVE)}
+                  className={cn(TOOLBAR_CONTROL, "max-w-56 min-w-0 pr-2 data-[size=default]:h-8 pointer-coarse:data-[size=default]:h-11 pointer-coarse:text-xs! [&_[data-slot=select-icon]]:opacity-100", (project || base.view === "inbox") && TOOLBAR_CONTROL_ACTIVE)}
                 >
                   <SelectValue className="truncate" />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false} className="max-w-[min(20rem,var(--available-width))] min-w-[max(var(--anchor-width),8rem)] overscroll-contain">
-                  <SelectItem value="">All projects</SelectItem>
+                  <SelectItem value="">All task pages</SelectItem>
+                  <SelectItem value="inbox">{NO_TASK_PAGE}</SelectItem>
                   {effectiveProjects.map((p) => <SelectItem key={p.id} value={p.id} className="wrap-anywhere">{labels.get(p.id)}</SelectItem>)}
                 </SelectContent>
               </Select>
@@ -740,7 +718,7 @@ export function TaskWorkspace({
                 <span>Group by status</span>
               </Button>
             ) : (
-              <CardProperties fields={fields} toggle={toggle} showProject={context.showProject} />
+              <CardProperties fields={fields} toggle={toggle} showProject={context.showProject} properties={summary.properties ?? []} />
             )}
             {filters.layout === "board" && filters.folder && (
               <Button
@@ -822,7 +800,7 @@ export function TaskWorkspace({
             <AlertDialogHeader>
               <AlertDialogTitle>Choose a status</AlertDialogTitle>
               <AlertDialogDescription>
-                {projectLabel(choice.task.project_id)} has more than one status counted as {choice.label}. Pick one for &ldquo;{choice.task.title}&rdquo;.
+                More than one status counts as {choice.label} {statusScope(choice.task.project_id ? projectLabel(choice.task.project_id) : undefined)}. Pick one for &ldquo;{choice.task.title}&rdquo;.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <ChoiceField

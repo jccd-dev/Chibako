@@ -12,12 +12,15 @@ import {
 } from "react";
 import { IconCalendar, IconFlag, IconLayoutKanban, IconGripVertical, IconPlus } from "@tabler/icons-react";
 import type { TaskResult } from "@/features/tasks/tasks";
+import { PropertyIcon } from "@/components/PropertyIcon";
 import { DragOverlay } from "@/components/dnd/DragOverlay";
 import { usePointerDrag } from "@/components/dnd/use-pointer-drag";
 import { Button } from "@/components/ui/button";
+import { ContextMenuTrigger } from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
-import { dateLabel } from "./TaskTable";
+import { dateLabel, formatDate } from "./TaskTable";
 import { formatLocalIsoDate, isPastDueDate, PASTEL_TONE_CLASSES, priorityTone, statusTone, type PastelTone } from "./task-tones";
+import { TaskContextMenu } from "./TaskContextMenu";
 import { useTaskResults } from "./useTaskResults";
 import type { BoardColumn, WorkspaceContext } from "./TaskWorkspace";
 
@@ -172,7 +175,7 @@ export function TaskBoard({ context, columns }: { context: WorkspaceContext; col
         ref={boardRef}
         className={cn(
           "@container min-h-0 scroll-pt-14 overflow-auto overscroll-x-contain pb-3",
-          context.embedded ? "-mx-2.5 max-h-[40rem] scroll-px-2.5 px-2.5" : "scroll-px-4 px-4 sm:scroll-px-6 sm:px-6",
+          context.embedded ? "-mx-2.5 flex-1 scroll-px-2.5 px-2.5" : "scroll-px-4 px-4 sm:scroll-px-6 sm:px-6",
           !drag && !columnDrag && "snap-x",
         )}
         data-testid="tasks-board"
@@ -493,10 +496,16 @@ function Card({ task, context, todayIso, done, isDragging, focusTaskRef, onStart
   }
 
   return (
-    <article
+    <TaskContextMenu task={task} disabled={isPending}>
+    <ContextMenuTrigger
+      render={<article />}
       data-dragging={isDragging ? "true" : undefined}
       inert={isDragging || undefined}
-      onPointerDown={!isPending ? (event) => onStartDrag(event, task, done) : undefined}
+      // Ctrl+click is a right-click on a Mac, so it opens the menu instead of starting a drag.
+      onPointerDown={!isPending ? (event) => { if (!event.ctrlKey) onStartDrag(event, task, done); } : undefined}
+      // Touch long-press drags the card; its menu action is in the drawer.
+      onTouchStart={(event) => event.preventBaseUIHandler()}
+      onContextMenu={(event) => { if ((event.nativeEvent as PointerEvent).pointerType === "touch") event.preventBaseUIHandler(); }}
       onClick={() => { if (!isDragClick()) context.open(task.id); }}
       className={cn(
         "shrink-0 rounded-lg border border-border/80 bg-[var(--task-surface)] p-3 select-none [-webkit-touch-callout:none] transition-[opacity,border-color,background-color] duration-100 motion-reduce:transition-none",
@@ -517,7 +526,8 @@ function Card({ task, context, todayIso, done, isDragging, focusTaskRef, onStart
           <CardTitle task={task} done={done} />
         </button>
       </CardContent>
-    </article>
+    </ContextMenuTrigger>
+    </TaskContextMenu>
   );
 }
 
@@ -530,6 +540,11 @@ function CardTitle({ task, done }: { task: TaskResult; done: boolean }) {
       {task.title}
     </span>
   );
+}
+
+function propertyLabel(task: TaskResult, name: string) {
+  const value = task.properties[name];
+  return typeof value === "boolean" ? (value ? "Yes" : "No") : formatDate(textProperty(task, name));
 }
 
 /** Reserve the same title and metadata space for every card, including the drag preview. */
@@ -563,6 +578,18 @@ function CardContent({ task, context, done, todayIso, children }: {
           {tone && <TonePill tone={tone}>{status}</TonePill>}
         </div>
       )}
+      {context.cardProperties.map(({ name, type }) => {
+        const value = propertyLabel(task, name);
+        return (
+          <div key={name} title={value && `${name}: ${value}`} className="mt-1.5 flex h-5 min-w-0 items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5">
+            {value && <>
+              <PropertyIcon label={name} type={type} />
+              <span className="max-w-2/5 shrink-0 truncate">{name}</span>
+              <span className="truncate text-foreground">{value}</span>
+            </>}
+          </div>
+        );
+      })}
       {fields.includes("date") && (
         <div className={cn(
           "-mx-3 mt-3 -mb-3 flex h-9 items-center justify-end px-3 text-xs text-muted-foreground",
