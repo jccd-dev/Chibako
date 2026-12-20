@@ -77,7 +77,7 @@ test("CHIBAKO_MEMORY_STALE_DAYS sets the window", () => {
   assert.equal(getNote(a.note_id!)!.properties.status, "stale");
 });
 
-test("Agent Now isolates equal titles by project during save, refresh, aging and finish", () => {
+test("Agent Now isolates equal titles by project during save, aging and finish; activity never refreshes dates", () => {
   const a = save("same-a", "Shared title", "A next", "project-a");
   const b = save("same-b", "Shared title", "B next", "project-b");
   assert.match(nowContent(), /\(project-a\) — A next/);
@@ -87,12 +87,16 @@ test("Agent Now isolates equal titles by project during save, refresh, aging and
   // Exercise older plain links without dates as well as the new qualified links.
   updateNote(nowNote().id, { content: "- [[Shared title]] (project-a) — A next\n- [[Shared title]] (project-b) — B next · 2020-01-01\n" });
   getDb().prepare("UPDATE notes SET updated_at = ? WHERE id IN (?, ?)").run(Math.floor(Date.now() / 1000) - 30 * 86_400, a.note_id, b.note_id);
+  const beforeActivity = nowContent();
   receipt({ ...identity("same-a"), action: "activity", request_id: randomUUID(), entry: { tool_calls: 3, user_turns: 0 } });
-  assert.match(nowContent(), /\(project-a\) — A next/);
-  assert.doesNotMatch(nowContent(), /\(project-b\)/);
+  assert.equal(nowContent(), beforeActivity, "activity never refreshes Agent Now dates");
   assert.equal(getNote(a.note_id!)!.properties.status, "active");
-  assert.equal(getNote(b.note_id!)!.properties.status, "stale");
-  save("same-b", "Shared title", "B returned");
+  assert.equal(getNote(b.note_id!)!.properties.status, "active");
+  save("same-b", "Shared title", "B returned", "project-b");
+  assert.doesNotMatch(nowContent(), /\(project-a\)/, "stale project-a ages out on the next Agent Now write");
+  assert.match(nowContent(), /\(project-b\) — B returned/);
+  assert.equal(getNote(a.note_id!)!.properties.status, "stale");
+  assert.equal(getNote(b.note_id!)!.properties.status, "active");
   receipt({ ...identity("same-a"), action: "finish", request_id: randomUUID(), expected_revision: revision("same-a") });
   assert.doesNotMatch(nowContent(), /\(project-a\)/);
   assert.match(nowContent(), /\(project-b\) — B returned/);

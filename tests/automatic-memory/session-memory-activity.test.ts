@@ -59,22 +59,21 @@ test("activity replays by request_id and rejects malformed entries without writi
   assert.equal(getNote(once.note_id!)!.content, content, "rejections wrote nothing");
 });
 
-test("a linked session wikilinks its checkpoint and refreshes its Agent Now date without editing the checkpoint", () => {
+test("a linked session wikilinks its checkpoint without editing it or refreshing Agent Now", () => {
   const identity = { runtime: "claude", session_id: "linked", project: "atlas" };
   const saved = receipt({ ...identity, action: "save", workstream: true, request_id: randomUUID(), title: "Linked work", content: "Body", now_line: "Keep going" });
   const nowNote = note("Agent Memory", "Agent Now")!;
   updateNote(nowNote.id, { content: nowContent().replace(/(Linked work\]\] \(atlas\) — Keep going) · \d{4}-\d{2}-\d{2}/, "$1 · 2020-01-01") });
+  const nowBefore = nowContent();
   const checkpointBefore = getNote(saved.note_id!)!;
-  // Backdate the checkpoint so only the refreshed line date keeps it out of the staleness pruning.
   getDb().prepare("UPDATE notes SET updated_at = ? WHERE id = ?").run(Math.floor(Date.now() / 1000) - 30 * 86_400, saved.note_id);
   receipt({ ...identity, action: "activity", request_id: randomUUID(), entry });
   assert.match(lines()[0], /· claude · .* · \[\[Agent Memory\/atlas\/Linked work\]\]$/);
   assert.ok(getOutlinks(note("Agent Memory/atlas", "Activity — atlas")!.id).some(link => link.target_id === saved.note_id));
-  const today = new Date().toISOString().slice(0, 10);
-  assert.ok(nowContent().includes(`- [[Agent Memory/atlas/Linked work]] (atlas) — Keep going · ${today}`), "date refreshed, next action unchanged");
+  assert.equal(nowContent(), nowBefore, "Agent Now line date stays untouched so stale workstreams age out");
   const checkpointAfter = getNote(saved.note_id!)!;
   assert.equal(checkpointAfter.content, checkpointBefore.content);
-  assert.equal(checkpointAfter.properties.status, "active", "never marked stale by its own refresh");
+  assert.equal(checkpointAfter.properties.status, "active");
 
   // The agent's next save still uses the revision it already held.
   const read = sessionMemory(actor, { ...identity, action: "read" });

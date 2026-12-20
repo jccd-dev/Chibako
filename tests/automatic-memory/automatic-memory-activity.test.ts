@@ -17,16 +17,24 @@ async function withPrivateDirectory<T>(run: (directory: string) => Promise<T>): 
 }
 const receipts: MemoryCall = async (name, args) => name === "memory_status" ? { continuity: 1 } : name === "memory_session" && args.action !== "read"
   ? { saved: true, request_id: args.request_id, note_id: "note-1", revision: "a".repeat(64), closed: args.action === "finish" } : {};
-function harness(directory: string, runtime: Runtime, response: MemoryCall = receipts, cwd?: string) {
+function harness(directory: string, runtime: Runtime, response: MemoryCall = receipts, cwd?: string, activityCapture = true) {
   const calls: Calls = [];
   const call: MemoryCall = async (name, args) => { calls.push({ name, args }); return response(name, args); };
   const promptRequests = runtime !== "claude";
   const run = (hook_event_name: string, overrides: Partial<HookInput> = {}, stage?: unknown) =>
-    runMemoryEvent({ runtime, directory, enabled: true, call, promptRequests, input: { session_id: "s1", hook_event_name, ...(cwd ? { cwd } : {}), ...overrides }, ...(stage ? { stage } : {}) });
+    runMemoryEvent({ runtime, directory, enabled: true, call, promptRequests, activityCapture, input: { session_id: "s1", hook_event_name, ...(cwd ? { cwd } : {}), ...overrides }, ...(stage ? { stage } : {}) });
   const tools = async (count: number) => { for (let i = 0; i < count; i++) await run("PostToolUse"); };
   const activity = () => calls.filter(({ name, args }) => name === "memory_session" && args.action === "activity");
   return { calls, run, tools, activity };
 }
+
+test("activity capture is off by default", async () => withPrivateDirectory(async (directory) => {
+  const h = harness(directory, "codex", receipts, undefined, false);
+  await h.run("UserPromptSubmit", { turn_id: "t1" });
+  await h.tools(5);
+  assert.deepEqual(await h.run("Stop"), {});
+  assert.equal(h.activity().length, 0);
+}));
 
 test("Codex Stop captures activity once above the fallback threshold, then counters reset", async () => withPrivateDirectory(async (directory) => {
   const h = harness(directory, "codex");

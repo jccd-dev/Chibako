@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { getDb } from "../../lib/db";
+import { applyFrontmatter } from "../../lib/markdown";
 import { getNote } from "../../lib/notes";
 import { saveObservation } from "../../lib/recall";
 import { normalizeFolder } from "../organization/folders";
@@ -12,11 +13,49 @@ const factWriteSchema = memoryWriteSchema.extend({ content: z.string().min(1) })
 /** Idempotency namespace for Fact notes. Authorization (notes:write) is the transport's job, as it was for observations. */
 const FACT_ACTOR = "fact-notes";
 
+export interface SimilarFact {
+  id: string;
+  title: string;
+}
+
 export interface FactReceipt {
   id: string;
   note_id: string | null;
   created_at: number;
   saved: true;
+  similar_notes?: SimilarFact[];
+}
+
+const normalizeTitle = (title: string) =>
+  title.toLowerCase().replace(/\s+\(\d+\)$/, "").replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+
+function findSimilarFacts(folder: string, candidateTitle: string): SimilarFact[] {
+  const target = normalizeTitle(candidateTitle);
+  if (!target) return [];
+  const targetWords = new Set(target.split(" ").filter((word) => word.length >= 3));
+  const rows = getDb().prepare(
+    "SELECT id, title, properties FROM notes WHERE folder = ? AND deleted_at IS NULL AND kind = 'wiki' ORDER BY updated_at DESC"
+  ).all(folder) as Array<{ id: string; title: string; properties: string | null }>;
+  const matches: SimilarFact[] = [];
+  for (const row of rows) {
+    let status: unknown;
+    try { status = row.properties ? JSON.parse(row.properties).status : undefined; } catch { status = undefined; }
+    if (status === "archived") continue;
+    const normalized = normalizeTitle(row.title);
+    if (!normalized) continue;
+    const same = normalized === target;
+    const rowWords = !same && targetWords.size >= 2
+      ? new Set(normalized.split(" ").filter((word) => word.length >= 3))
+      : null;
+    const overlap = rowWords
+      ? [...targetWords].filter((word) => rowWords.has(word)).length / Math.max(targetWords.size, rowWords.size)
+      : 0;
+    if (same || overlap >= 0.75) {
+      matches.push({ id: row.id, title: row.title });
+      if (matches.length >= 5) break;
+    }
+  }
+  return matches;
 }
 
 /** First line of the fact, stripped of Markdown and the characters a Wikilink cannot hold. */
@@ -69,14 +108,18 @@ export function saveFact(raw: unknown): FactReceipt {
       content += `\n\nRelated: [[${target}]]`;
     }
     if (input.source) content += `\nSource: ${input.source}`;
+    content = applyFrontmatter(content, { status: "current" });
+    const baseTitle = input.title ?? deriveTitle(input.content);
+    const similar = findSimilarFacts(folder, baseTitle);
     // Fact content keeps the legacy 200k range (factSaveSchema); only the checkpoint 64k cap is relaxed.
     const write = factWriteSchema.safeParse({
       project: input.project, request_id: requestId, role: "wiki", subject: requestId, session_id: "fact",
-      title: input.title ?? freeTitle(folder, deriveTitle(input.content)), content, expected_revision: null,
+      title: input.title ?? freeTitle(folder, baseTitle), content, expected_revision: null,
     });
     if (!write.success) throw new MemoryError("Invalid fact", 400, "invalid_input");
     const receipt = persist(FACT_ACTOR, folder, write.data);
     const note = getNote(receipt.note_id)!;
-    return { id: note.id, note_id: input.note_id ?? null, created_at: note.created_at, saved: true };
+    const similarNotes = similar.filter((match) => match.id !== note.id);
+    return { id: note.id, note_id: input.note_id ?? null, created_at: note.created_at, saved: true, ...(similarNotes.length ? { similar_notes: similarNotes } : {}) };
   }).immediate();
 }

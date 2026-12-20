@@ -30,7 +30,7 @@ const stats = async (state: string, index = 0) => {
   await saveProfile(dirname(state), profileFile);
   return (await localStatus(dirname(state)) as { cost: { sessions: Array<Record<string, unknown>> } }).cost.sessions[index]!;
 };
-const runIn = (state: string, thresholds = { user_turns: 99, tool_calls: 99 }) => (input: HookInput) => runMemoryEvent({ runtime: "claude", directory: state, enabled: true, call, thresholds, thread: { host: "t3", id: "thread-1" }, input });
+const runIn = (state: string, thresholds = { user_turns: 99, tool_calls: 99 }, activityCapture = false) => (input: HookInput) => runMemoryEvent({ runtime: "claude", directory: state, enabled: true, call, thresholds, activityCapture, thread: { host: "t3", id: "thread-1" }, input });
 
 test("counters record chars injected by source and checkpoint requests, without content", async () => withProfile(async (_profile, state) => {
   const run = runIn(state, { user_turns: 1, tool_calls: 99 });
@@ -48,7 +48,7 @@ test("counters record chars injected by source and checkpoint requests, without 
 }));
 
 test("a capture is counted once it is verified", async () => withProfile(async (profile, state) => {
-  const run = runIn(state);
+  const run = runIn(state, undefined, true);
   for (let i = 0; i < 3; i++) await run(event("PostToolUse"));
   await run(event("SessionEnd", { cwd: profile }));
   assert.equal((await stats(state)).captures, 1);

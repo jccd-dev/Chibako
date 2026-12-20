@@ -81,7 +81,8 @@ export async function runMemoryCli(host: HostAdapter, argv = process.argv.slice(
     try {
       const threadId = process.env.T3CODE_THREAD_ID;
       const command = (verb: string) => `node ${quote(runner)} ${runtime} ${verb} --profile-dir ${quote(directory)} --session ${quote(input.session_id)}`;
-      const options = { runtime, input, directory: stateDirectory, enabled: true, call: connection.call, resolveProject: (cwd: string | undefined) => resolveProject(cwd, undefined, profile ?? {}), promptRequests: host.promptRequests,
+      const activityCapture = profile?.activity_capture ?? process.env.CHIBAKO_MEMORY_ACTIVITY_CAPTURE === "1";
+      const options = { runtime, input, directory: stateDirectory, enabled: true, call: connection.call, resolveProject: (cwd: string | undefined) => resolveProject(cwd, undefined, profile ?? {}), promptRequests: host.promptRequests, activityCapture,
         // T3 sets this for every runtime it hosts (ticket 01 evidence); a model or runtime switch keeps it.
         ...(threadId && threadId.length <= 200 ? { thread: { host: "t3", id: threadId } } : {}),
         ...(profile?.thresholds ? { thresholds: profile.thresholds } : {}),

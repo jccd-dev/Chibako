@@ -40,6 +40,22 @@ test('a user note that merely shares the title Activity is not excluded', async 
   assert((await recall({ query: TERM })).some((r) => r.title === 'Activity' && r.folder === 'Elsewhere'));
 });
 
+test('finished checkpoints are excluded from default Recall until reopened, while Search still finds them', async () => {
+  const term = 'zephyrlatch';
+  const session = { runtime: 'claude', session_id: 'finished-recall', project: 'atlas' };
+  const saved = sessionMemory(actor, { ...session, action: 'save', workstream: true, request_id: randomUUID(), title: 'Closed work', content: `${term} checkpoint`, now_line: `${term} next` });
+  assert.ok('revision' in saved && saved.revision);
+  assert((await recall({ query: term })).some((r) => r.title === 'Closed work'), 'active checkpoint appears in Recall');
+
+  const finished = sessionMemory(actor, { ...session, action: 'finish', request_id: randomUUID(), expected_revision: saved.revision });
+  assert.ok('revision' in finished && finished.revision);
+  assert(!(await recall({ query: term })).some((r) => r.title === 'Closed work'), 'finished checkpoint is excluded from Recall');
+  assert(searchNotes(term, []).some((r) => r.title === 'Closed work'), 'Search still finds finished checkpoints');
+
+  sessionMemory(actor, { ...session, action: 'save', workstream: true, request_id: randomUUID(), title: 'Closed work', content: `${term} reopened`, now_line: `${term} next`, expected_revision: finished.revision, reopen: true });
+  assert((await recall({ query: term })).some((r) => r.title === 'Closed work'), 'reopened checkpoint returns to Recall');
+});
+
 test('archived notes rank below current ones, stay findable, and items carry their status', async () => {
   const term = 'ravenwing';
   createNote({ title: 'Old ravenwing ravenwing', content: `${term} ${term} ${term}`, properties: { status: 'archived' } });

@@ -7,7 +7,9 @@ import type { MemoryCall, Runtime } from "./runtime";
 export type SessionMutation = Exclude<SessionMemoryInput, { action: "read" | "continue" | "activity" }>;
 export type SessionContinue = Extract<SessionMemoryInput, { action: "continue" }>;
 export const sessionMutationSchema = z.discriminatedUnion("action", [sessionMemorySchema.options[1], sessionMemorySchema.options[2]]);
-const checkpointSchema = memoryWriteSchema.pick({ title: true, content: true }).extend({
+export const CHECKPOINT_MAX_CHARS = 4_000;
+const checkpointSchema = memoryWriteSchema.pick({ title: true }).extend({
+  content: z.string().min(1).max(CHECKPOINT_MAX_CHARS, "Checkpoint content exceeds 4,000 characters; keep only non-derivable handoff state or move lasting details to a wiki note."),
   expected_revision: memoryWriteSchema.shape.expected_revision.optional(),
   request_id: memoryWriteSchema.shape.request_id.optional(),
   session_id: memoryWriteSchema.shape.session_id.optional(),

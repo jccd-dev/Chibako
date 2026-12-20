@@ -62,7 +62,7 @@ const ACTIVITY_TOOL_CALLS = 3;
 const checkpointHash = (checkpoint: { content: string; now_line: string }) =>
   createHash("sha256").update(JSON.stringify([checkpoint.content, checkpoint.now_line])).digest("hex");
 const NOW = { subject: "Agent Now", lines: 15, read: 1800 };
-const RESUME = 1500;
+const RESUME = 1000;
 const verified = (receipt: Record<string, unknown>, request_id: string) =>
   receipt.saved === true && receipt.request_id === request_id && typeof receipt.note_id === "string" && typeof receipt.revision === "string" && /^[a-f0-9]{64}$/.test(receipt.revision);
 type Receipt = NonNullable<z.infer<typeof stateSchema>["receipt"]>;
@@ -220,7 +220,7 @@ export type MemoryResult = { context?: string; request?: string; warning?: strin
 
 export async function runMemoryEvent(options: {
   runtime: Runtime; input: HookInput; directory: string; enabled: boolean;
-  call: MemoryCall; stage?: unknown; thresholds?: ActivityThresholds; promptRequests?: boolean;
+  call: MemoryCall; stage?: unknown; thresholds?: ActivityThresholds; promptRequests?: boolean; activityCapture?: boolean;
   binding?: { endpoint: string; principal_id: string; area: string }; stageCommand?: string; inspectCommand?: string;
   resolveProject?: (cwd: string | undefined) => string | undefined;
   /** Host thread identity (e.g. T3's thread id); only its hash is sent. */
@@ -314,11 +314,12 @@ export async function runMemoryEvent(options: {
     const dueNote = async () => {
       state.dueRequested = true;
       countCheckpointRequest(state.stats);
-      return `Memory checkpoint due. Stage this session's ONE checkpoint: {"checkpoint": {"title": "<session label>", "content": "objective, decisions, evidence, pending work"}, "now_line": "<=140 chars next action"}. Done: {"finish": {}} (optionally with retain: wiki/preference role, subject, title, content, expected_revision, confirmation for preferences). Unchanged or trivial: {"skip": "reason"}. Existing note: read memory_session action read first and pass its revision as "expected_revision". Stop is not completion. Stage: ${options.stageCommand || "see integrations/agent-memory/README.md"}. Runs once; a rejected stage changes nothing and can be rerun.`;
+      return `Memory checkpoint due. Default to {"skip": "reason"} if nothing non-derivable was learned and no unfinished handoff needs continuity. Only save what cannot be looked up from code/git/docs (no paths, diffs, logs, or commands): {"checkpoint": {"title": "<label>", "content": "open blocker/next step, decisions & rejected approaches (why), external context (<=4000 chars)"}, "now_line": "<=140 chars next action"}. Done: {"finish": {}} (optional retain). Existing note: read memory_session action read first, pass "expected_revision". Stop is not completion. Stage: ${options.stageCommand || "see integrations/agent-memory/README.md"}.`;
     };
+    const promptOnly = (runtime === "codex" || runtime === "claude") && Boolean(options.promptRequests);
     if (event === "PostToolUse") {
       state.tools++;
-      const context = runtime === "codex" && options.promptRequests && !state.pending && !state.dueRequested && due()
+      const context = promptOnly && !state.pending && !state.dueRequested && due()
         ? await dueNote() : undefined;
       await save();
       return context ? { context } : {};
@@ -410,19 +411,16 @@ export async function runMemoryEvent(options: {
         const checkpointRule = resumed ? `this session's checkpoint is [[${resumed}]]; save into it with its revision as expected_revision.`
           : state.continuity ? "one checkpoint per session; your first save creates it, or joins the same project's checkpoint with that title."
             : "update one session checkpoint across tasks.";
-        inject("instructions", `Automatic memory: ${checkpointRule} If an Agent Now entry is this same task or handoff, stage {"continue": {"title": "<entry title>"}} and merge into it. Recall on topic changes. Save meaningful work when due; skip trivial turns. When no work remains, finish (retain lasting facts first); Stop is not completion. No secrets/transcripts. Verify receipts. Stage: ${options.stageCommand || "see integrations/agent-memory/README.md"}.\n`);
+        inject("instructions", `Automatic memory: ${checkpointRule} If an Agent Now entry is this same handoff, stage {"continue": {"title": "<entry title>"}} and merge. Recall only when prior decisions, preferences, or handoffs matter. Save only what cannot be looked up again (no code paths, diffs, logs, or commands); skip when nothing non-derivable changed. When done, finish (retain lasting facts first); Stop is not completion. No secrets/transcripts. Verify receipts. Stage: ${options.stageCommand || "see integrations/agent-memory/README.md"}.\n`);
         state.instructed = true;
       }
       if (options.promptRequests && event === "UserPromptSubmit" && !state.pending && !state.dueRequested && due()) context += await dueNote() + "\n";
     }
     let output: MemoryResult = {};
-    if (event === "Stop" && !(runtime === "codex" && options.promptRequests) && !state.pending && !input.stop_hook_active && !state.dueRequested && due()) output.request = await dueNote();
+    if (event === "Stop" && !promptOnly && !state.pending && !input.stop_hook_active && !state.dueRequested && due()) output.request = await dueNote();
     if (context) output.context = context;
-    // Hook-side capture for unsaved work: metadata only, once per unit of work, never blocking.
-    // A Stop that asks the agent to checkpoint leaves this unit of work to the agent.
     const since = { tools: state.tools - (state.captured?.tools ?? 0), users: state.users - (state.captured?.users ?? 0) };
-    // An older server without `continuity: 1` is skipped silently.
-    if ((event === "SessionEnd" || (event === "Stop" && !output.request)) && !state.pending && (state.activityCapture || since.tools >= ACTIVITY_TOOL_CALLS) && await continuity()) {
+    if (options.activityCapture && (event === "SessionEnd" || (event === "Stop" && !output.request)) && !state.pending && (state.activityCapture || since.tools >= ACTIVITY_TOOL_CALLS) && await continuity()) {
       try {
         if (!state.activityCapture) {
           const entry = { ...gitActivity(input.cwd), tool_calls: since.tools, user_turns: since.users };

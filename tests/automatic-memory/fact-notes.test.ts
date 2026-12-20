@@ -63,6 +63,7 @@ test("memory_save creates a Fact note that Recall finds, REST and MCP match, and
     assert.equal(fact.folder, "Agent Memory/chibako");
     assert.equal(fact.title, "Invoices are issued on the last business day.");
     assert.equal(fact.kind, "wiki");
+    assert.equal(fact.properties.status, "current");
     assert.match(fact.content, /Related: \[\[Projects\/Billing design\]\]/);
     assert.match(fact.content, /Source: claude/);
     assert.equal((getDb().prepare("SELECT role FROM memory_records WHERE note_id = ?").get(fact.id) as { role: string }).role, "wiki");
@@ -71,20 +72,25 @@ test("memory_save creates a Fact note that Recall finds, REST and MCP match, and
     const found = await recall({ query: "invoices business day" });
     assert.ok(found.some((item) => item.id === fact.id), "Recall finds the Fact note");
 
-    // Retry on either transport returns the same Note and writes nothing.
+    // Retry on either transport returns the same Note, writes nothing, and never self-matches in similar_notes.
     const again = (await rpc(key, "memory_save", { content: "Invoices are issued on the last business day.\nDetails follow.", note_id: related.id, project: "chibako", source: "other" })).structuredContent;
     assert.equal(again.id, fact.id);
+    assert.equal(again.similar_notes, undefined);
     const viaRest = (await (await rest(key, { content: "Invoices are issued on the last business day.\nDetails follow.", note_id: related.id, project: "chibako" })).json()).observation;
     assert.equal(viaRest.id, fact.id);
+    assert.equal(viaRest.similar_notes, undefined);
     assert.equal(counts().notes, before.notes + 1);
 
-    // Same derived title, different fact: a numbered title, never an error. No project files at the area root.
+    // Same derived title, different fact: a numbered title is created and similar_notes flags the existing match.
     const second = (await (await rest(key, { content: "Invoices are issued on the last business day.\nA different second fact.", project: "chibako" })).json()).observation;
     assert.equal(getNote(second.id)!.title, "Invoices are issued on the last business day. (2)");
     assert.equal(second.note_id, null);
+    assert.deepEqual(second.similar_notes, [{ id: fact.id, title: fact.title }]);
     const rootFact = (await rpc(key, "memory_save", { content: "# Cross project rule", title: "Prefer small PRs" })).structuredContent;
     assert.equal(getNote(rootFact.id)!.folder, "Agent Memory");
     assert.equal(getNote(rootFact.id)!.title, "Prefer small PRs");
+    assert.equal(getNote(rootFact.id)!.properties.status, "current");
+    assert.equal(rootFact.similar_notes, undefined);
     // An explicit title that already exists is refused, not renamed.
     const clash = await rpc(key, "memory_save", { content: "another", title: "Prefer small PRs" });
     assert.equal(clash.isError, true);
@@ -118,8 +124,11 @@ test("denied and malformed saves write nothing, and an outdated fact can be arch
     const oldFact = (await rpc(key, "memory_save", { content: "Deploys run on Fridays.", title: "Deploy day" })).structuredContent;
     const replacement = (await rpc(key, "memory_save", { content: "Deploys never run on Fridays.", title: "Deploy day v2" })).structuredContent;
     const note = getNote(oldFact.id)!;
-    updateNote(note.id, { content: `---\nstatus: archived\n---\n${note.content}\n\nReplaced by [[Agent Memory/Deploy day v2]]` });
+    updateNote(note.id, { properties: { status: "archived" }, content: `${note.content}\n\nReplaced by [[Agent Memory/Deploy day v2]]` });
     assert.equal(getNote(oldFact.id)!.properties.status, "archived");
+    // Archived facts are excluded from similar_notes; the current near-match is surfaced.
+    const third = (await rpc(key, "memory_save", { content: "Deploys happen on Tuesdays.", title: "Deploy day!" })).structuredContent;
+    assert.deepEqual(third.similar_notes, [{ id: replacement.id, title: "Deploy day v2" }]);
     const hits = await recall({ query: "deploys fridays" });
     const ranks = hits.map((item) => item.id);
     assert.ok(ranks.indexOf(replacement.id) < ranks.indexOf(oldFact.id), "the archived fact ranks below its replacement");

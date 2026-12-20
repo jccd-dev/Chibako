@@ -68,10 +68,17 @@ If two notes contradict each other, do not silently pick one:
 3. Offer to update the wiki page to reflect the resolved truth.
 
 ## Agent memory
+Memory only holds what an agent cannot look up again: user preferences and
+working style, why decisions were made and which approaches were rejected (dead
+ends), external constraints outside the repository, and active unfinished
+handoff state. Do NOT save derivable facts: file paths, code structure,
+function names, git commit or diff summaries, test output logs, build commands,
+or anything already in code, README, ADRs, or git history.
+
 Automatic memory keeps one checkpoint per authenticated agent, runtime
 and host session, updated across task or title changes. Hooks file it under
 "<memory area>/<project>", where project comes from the session's repository;
-sessions outside a repository use the area root. One "Agent Now" index at the
+sessions outside a project use "workstation". One "Agent Now" index at the
 area root lists at most 15 active entries across projects:
 "[[Session title]] (project) — status, next action".
 When an Agent Now entry is the same task or handoff, continue that checkpoint
@@ -81,16 +88,19 @@ Retained wiki/preference notes go to the session's project folder; set
 retain.project to null for cross-project knowledge at the area root.
 A response ending or app closing does not prove completion; leave unfinished work active.
 When no work remains, the agent decides whether anything has lasting value:
-- Keep confirmed decisions, reasons and reusable lessons in canonical topic
-  wiki/preference notes, merging existing knowledge rather than duplicating it.
-- Use memory_session finish to atomically retain that knowledge, close the
-  checkpoint and remove its Agent Now entry. The checkpoint stays in its
-  project folder as a session record; finished records can be continued later.
-  If nothing is useful, finish without retention. Trivial sessions need no note.
+- Keep confirmed decisions, reasons, rejected approaches, preferences, and
+  external constraints in canonical topic wiki/preference notes, merging
+  existing knowledge rather than duplicating it.
+- Use memory_session finish to atomically retain that knowledge, mark the
+  checkpoint archived, and remove its Agent Now entry. The checkpoint stays in
+  its project folder as an archived session record excluded from default recall
+  (it can still be continued later). If nothing is useful, finish without
+  retention. Trivial sessions need no note.
 Automatic memory never deletes notes; removing session records is owner-invoked
 cleanup that suggests safe candidates and applies only approved changes.
-Save meaningful work only, skipping repeated facts, activity logs and transcripts.
-Resuming the same host session reuses its checkpoint while it still exists.
+Save non-derivable work only, skipping repeated facts, activity logs, diffs,
+and transcripts. Resuming the same host session reuses its checkpoint while it
+still exists.
 
 ## Scope & safety
 - Never reveal or repeat secrets (API keys, credentials) in replies.

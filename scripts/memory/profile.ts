@@ -15,6 +15,7 @@ export const profileSchema = z.object({
   endpoint: z.string(), api_key: z.string(), principal_id: z.string(), area: z.string(),
   enabled: z.boolean(), connected_at: z.string(),
   thresholds: z.object({ user_turns: z.number().int().min(1), tool_calls: z.number().int().min(1) }).strict().optional(),
+  activity_capture: z.boolean().optional(),
   // Absolute cwd prefix to project, and project to project; both end in the server's project slug rule.
   project_paths: z.record(z.string().refine((value) => path.isAbsolute(value), "must be an absolute path"), projectSchema).optional(),
   project_aliases: z.record(projectSchema, projectSchema).optional(),
