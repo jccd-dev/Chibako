@@ -566,6 +566,48 @@ test("dragging across from a lower card reaches a short lane without targeting A
   expect(await rangeDate.locator("span").last().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test("a long column scrolls the whole board, and its low cards still reach a short column", async ({ page }) => {
+  await authenticate(page);
+  const folder = `Board scroll ${Date.now()}`;
+  for (let i = 0; i < 12; i++) {
+    const response = await page.request.post("/api/notes", {
+      data: { title: `Tall ${i}`, folder, properties: { type: "task", status: "Not started" } },
+    });
+    expect(response.ok()).toBeTruthy();
+  }
+  await page.goto(`/app/tasks?folder=${encodeURIComponent(folder)}&layout=board`);
+  const board = page.getByTestId("tasks-board");
+  const long = board.getByRole("region", { name: "Not started column" });
+  const short = board.getByRole("region", { name: "In progress column" });
+  await expect(long.getByRole("article")).toHaveCount(12);
+  // Columns keep one width on any screen instead of stretching or shrinking to fill it.
+  for (const width of [1920, 390, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect.poll(async () => (await long.boundingBox())!.width).toBe(296);
+    if (width === 1920) await page.screenshot({ path: test.info().outputPath("board-wide.png") });
+  }
+  expect(await board.evaluate((el) => el.scrollHeight > el.clientHeight
+    && [...el.querySelectorAll("*")].every((child) => !/auto|scroll/.test(getComputedStyle(child).overflowY)))).toBe(true);
+
+  await board.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(page.getByRole("button", { name: "Add task to Not started" })).toBeInViewport({ ratio: 1 });
+  await expect(long.getByRole("heading", { name: "Not started" })).toBeInViewport({ ratio: 1 });
+
+  const card = long.getByRole("article").last();
+  const title = (await card.getByRole("button").textContent())!;
+  const from = (await card.boundingBox())!;
+  const to = (await short.boundingBox())!;
+  const y = from.y + from.height / 2;
+  await page.mouse.move(from.x + from.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, y, { steps: 12 });
+  await expect(short).toHaveAttribute("data-drop-target", "true");
+  await expect(short.getByRole("heading", { name: "In progress" })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath("board-drag.png") });
+  await page.mouse.up();
+  await expect(short.getByRole("article").filter({ hasText: title })).toHaveCount(1);
+});
+
 test("every way back to All tasks clears a folder picked since the page loaded, on the board too", async ({ page }) => {
   await authenticate(page);
   const folder = `Tab reset ${Date.now()}`;

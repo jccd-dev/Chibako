@@ -115,12 +115,7 @@ export function TaskBoard({ context, columns }: { context: WorkspaceContext; col
   const { drag, start, overlayRef, isDragClick } = usePointerDrag<DraggedCard, BoardDropTarget>({
     resolveTarget: (point) => columnAt(point.x, point.y),
     targetsEqual: sameBoardTarget,
-    scrollContainers: () => {
-      const board = boardRef.current;
-      if (!board) return [];
-      const lists = Array.from(board.querySelectorAll<HTMLElement>("[data-board-scroll-list]"));
-      return [board, ...lists];
-    },
+    scrollContainers: () => [boardRef.current],
     cursor: (state) => {
       if (state.target && !state.target.droppable) return "not-allowed";
       return "grabbing";
@@ -176,46 +171,49 @@ export function TaskBoard({ context, columns }: { context: WorkspaceContext; col
       <div
         ref={boardRef}
         className={cn(
-          "flex min-h-0 items-start gap-4 overflow-auto overscroll-x-contain pt-1 pb-3",
+          "@container min-h-0 scroll-pt-14 overflow-auto overscroll-x-contain pb-3",
           context.embedded ? "-mx-2.5 max-h-[40rem] scroll-px-2.5 px-2.5" : "scroll-px-4 px-4 sm:scroll-px-6 sm:px-6",
           !drag && !columnDrag && "snap-x",
         )}
         data-testid="tasks-board"
       >
-        {context.countsError && (
-          <Button variant="outline" size="sm" className="self-start" onClick={context.retryCounts}>
-            Retry loading counts
-          </Button>
-        )}
-        {columns.map((column, index) => {
-          if (column.column === undefined && !counts?.other && !context.countsError) return null;
-          const columnCount = count(column);
-          return (
-            <Column
-              key={column.column === undefined ? "other" : `column:${column.column}`}
-              column={column}
-              count={columnCount}
-              context={context}
-              todayIso={todayIso}
-              draggedTaskId={drag?.item.task.id ?? null}
-              isDropTarget={dropColumn === column}
-              isInvalidHover={Boolean(drag?.target && !drag.target.droppable && column.column === undefined)}
-              isColumnDragging={columnDrag?.item.column.column !== undefined && columnDrag.item.column.column === column.column}
-              insertEdge={
-                column.column === undefined ? null
-                  : insertSlot === index ? "before"
-                    : insertSlot === reorderableCount && index === reorderableCount - 1 ? "after"
-                      : null
-              }
-              focusTaskRef={focusTaskRef}
-              onStartDrag={(event, task, done) => start(event, { task, sourceColumn: column.column, done })}
-              onStartColumnDrag={(event) => startColumnDrag(event, { column, index, count: columnCount }, { ignoreSelector: "[data-no-drag]" })}
-              onShiftColumn={(step) => reorderColumn(column, index, index + step)}
-              onShiftTask={(task, step) => moveByKeyboard(task, index, step)}
-              isDragClick={isDragClick}
-            />
-          );
-        })}
+        {/* As tall as the longest column, so a short column's drop area reaches all the way down. */}
+        <div className="flex w-fit min-w-full items-start gap-4 pt-1">
+          {context.countsError && (
+            <Button variant="outline" size="sm" className="self-start" onClick={context.retryCounts}>
+              Retry loading counts
+            </Button>
+          )}
+          {columns.map((column, index) => {
+            if (column.column === undefined && !counts?.other && !context.countsError) return null;
+            const columnCount = count(column);
+            return (
+              <Column
+                key={column.column === undefined ? "other" : `column:${column.column}`}
+                column={column}
+                count={columnCount}
+                context={context}
+                todayIso={todayIso}
+                draggedTaskId={drag?.item.task.id ?? null}
+                isDropTarget={dropColumn === column}
+                isInvalidHover={Boolean(drag?.target && !drag.target.droppable && column.column === undefined)}
+                isColumnDragging={columnDrag?.item.column.column !== undefined && columnDrag.item.column.column === column.column}
+                insertEdge={
+                  column.column === undefined ? null
+                    : insertSlot === index ? "before"
+                      : insertSlot === reorderableCount && index === reorderableCount - 1 ? "after"
+                        : null
+                }
+                focusTaskRef={focusTaskRef}
+                onStartDrag={(event, task, done) => start(event, { task, sourceColumn: column.column, done })}
+                onStartColumnDrag={(event) => startColumnDrag(event, { column, index, count: columnCount }, { ignoreSelector: "[data-no-drag]" })}
+                onShiftColumn={(step) => reorderColumn(column, index, index + step)}
+                onShiftTask={(task, step) => moveByKeyboard(task, index, step)}
+                isDragClick={isDragClick}
+              />
+            );
+          })}
+        </div>
       </div>
 
       <DragOverlay active={Boolean(drag)} overlayRef={overlayRef}>
@@ -334,8 +332,7 @@ function Column({
 
   return (
     <div className={cn(
-      "flex w-[min(18.5rem,88%)] max-w-96 min-w-0 shrink-0 grow snap-start flex-col gap-2",
-      context.embedded ? "max-h-[39rem]" : "max-h-full",
+      "flex w-[min(18.5rem,88cqw)] shrink-0 snap-start flex-col gap-2",
       draggedTaskId && "self-stretch",
     )}>
       <section
@@ -346,12 +343,14 @@ function Column({
         data-drop-target={isDropTarget ? "true" : undefined}
         data-dragging={isColumnDragging ? "true" : undefined}
         className={cn(
-          "relative flex min-h-0 flex-col rounded-lg transition-[background-color,box-shadow,opacity] duration-150 motion-reduce:transition-none",
+          "relative flex flex-col rounded-lg transition-[background-color,box-shadow,opacity] duration-150 motion-reduce:transition-none",
           isDropTarget
             ? cn("ring-1 ring-primary/55", PASTEL_TONE_CLASSES[column.tone].columnTint)
             : "bg-transparent",
           isInvalidHover && "opacity-75",
           isColumnDragging && "opacity-40 ring-1 ring-primary/45",
+          // Keeps a short column in view as a drop target while the board is scrolled down.
+          draggedTaskId && !displayedTasks.some((task) => task.id === draggedTaskId) && "sticky top-px",
         )}
       >
         {insertEdge && (
@@ -367,7 +366,7 @@ function Column({
         <header
           onPointerDown={reorderable && !context.reorderingColumns ? onStartColumnDrag : undefined}
           className={cn(
-            "mb-2 flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--task-tray)] py-1 pr-2",
+            "sticky top-0 z-10 mb-2 flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--task-tray)] py-1 pr-2",
             reorderable ? "cursor-grab pl-1.5 select-none [-webkit-touch-callout:none]" : "pl-3",
           )}
         >
@@ -410,10 +409,7 @@ function Column({
             </Button>
           )}
         </header>
-        <div
-          data-board-scroll-list="true"
-          className="flex min-h-16 flex-auto flex-col gap-2 overflow-y-auto overscroll-y-contain"
-        >
+        <div className="flex min-h-16 flex-col gap-2">
           {results.error ? (
             <Button variant="outline" size="sm" onClick={results.retry}>Retry</Button>
           ) : results.loading ? (
