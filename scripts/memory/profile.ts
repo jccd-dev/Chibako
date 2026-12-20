@@ -11,7 +11,7 @@ import type { HostAdapter } from "./host-adapter";
 export const defaultThresholds = { user_turns: 12, tool_calls: 40 };
 export type ActivityThresholds = typeof defaultThresholds;
 export const profileSchema = z.object({
-  version: z.literal(1), runtime: z.enum(["codex", "claude", "hermes"]), name: z.string(),
+  version: z.literal(1), runtime: z.enum(["codex", "claude", "hermes", "antigravity", "gemini"]), name: z.string(),
   endpoint: z.string(), api_key: z.string(), principal_id: z.string(), area: z.string(),
   enabled: z.boolean(), connected_at: z.string(),
   thresholds: z.object({ user_turns: z.number().int().min(1), tool_calls: z.number().int().min(1) }).strict().optional(),

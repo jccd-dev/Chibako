@@ -10,7 +10,7 @@ const root = process.cwd();
 // The release script verifies one target at a time through CHIBAKO_PLUGIN_TARGET.
 const selected = process.env.CHIBAKO_PLUGIN_TARGET;
 
-for (const runtime of ["codex", "claude", "hermes"].filter((name) => !selected || name === selected)) test(`${runtime} package runs outside checkout without dependencies or configured credentials`, async () => {
+for (const runtime of ["codex", "claude", "hermes", "antigravity", "gemini"].filter((name) => !selected || name === selected)) test(`${runtime} package runs outside checkout without dependencies or configured credentials`, async () => {
   const temporary = await mkdtemp(path.join(tmpdir(), "chibako-package-"));
   try {
     const output = path.join(temporary, "artifacts");
@@ -80,6 +80,19 @@ assert m.json.loads(calls[0]['input']) == {'hook_event_name':'pre_llm_call', 'se
 assert calls[0]['env']['PLUGIN_ROOT'] == str(m._PLUGIN_ROOT)
 `;
         execFileSync("python3", ["-c", python], { cwd: temporary, env: environment });
+      } else if (runtime === "antigravity") {
+        const hooks = JSON.parse(await readFile(path.join(extracted, "hooks.json"), "utf8"));
+        assert.deepEqual(Object.keys(hooks), ["chibako-memory"]);
+        assert.deepEqual(hooks["chibako-memory"], {
+          SessionStart: [{ type: "command", command: "node ./bin/memory.mjs antigravity", timeout: 15 }],
+          PreInvocation: [{ type: "command", command: "node ./bin/memory.mjs antigravity", timeout: 15 }],
+          PostToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "node ./bin/memory.mjs antigravity", timeout: 3 }] }],
+          Stop: [{ type: "command", command: "node ./bin/memory.mjs antigravity", timeout: 15 }],
+        });
+        assert.deepEqual(JSON.parse(await readFile(path.join(extracted, "mcp_config.json"), "utf8")), { mcpServers: {} });
+        assert.deepEqual(Object.keys(manifest).sort(), ["author", "homepage", "name", "repository", "version"]);
+        assert.doesNotMatch(await readFile(path.join(extracted, "bin/memory.mjs"), "utf8"), /pre_llm_call|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_HOME/, "the Antigravity bundle carries no other host adapter");
+        await assert.rejects(() => readFile(path.join(extracted, "hooks/hooks.json"), "utf8"));
       } else {
         const hooks = JSON.parse(await readFile(path.join(extracted, "hooks/hooks.json"), "utf8"));
         for (const entries of Object.values(hooks.hooks)) {
@@ -95,18 +108,28 @@ assert calls[0]['env']['PLUGIN_ROOT'] == str(m._PLUGIN_ROOT)
           assert.match(skill, /\/hooks.*review\/trust/);
           assert.match(await readFile(path.join(extracted, "README.md"), "utf8"), /approving memory setup do not grant hook trust/);
           assert.deepEqual(Object.keys(manifest).sort(), ["name", "version"]);
-          assert.doesNotMatch(await readFile(path.join(extracted, "bin/memory.mjs"), "utf8"), /pre_llm_call|CLAUDE_CONFIG_DIR/, "the Codex bundle carries no other host adapter");
+          assert.doesNotMatch(await readFile(path.join(extracted, "bin/memory.mjs"), "utf8"), /pre_llm_call|CLAUDE_CONFIG_DIR|ANTIGRAVITY_CONFIG_DIR|GEMINI_CLI_HOME/, "the Codex bundle carries no other host adapter");
           const native = JSON.parse(await readFile(path.join(extracted, ".codex-plugin/plugin.json"), "utf8"));
           assert.equal(native.hooks, "./hooks/hooks.json");
           assert.equal(native.skills, "./skills/");
           await readFile(path.join(extracted, ".agents/plugins/marketplace.json"));
-        } else {
+        } else if (runtime === "claude") {
           const native = JSON.parse(await readFile(path.join(extracted, ".claude-plugin/plugin.json"), "utf8"));
           assert.equal(native.hooks, "./hooks/hooks.json");
           assert.deepEqual(native.mcpServers, {});
           // SessionEnd flushes pending state and captures activity for sessions that close under the save threshold.
           assert.deepEqual(Object.keys(hooks.hooks).sort(), ["PostToolUse", "PreCompact", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
-          assert.doesNotMatch(await readFile(path.join(extracted, "bin/memory.mjs"), "utf8"), /pre_llm_call|CODEX_HOME/, "the Claude bundle carries no other host adapter");
+          assert.doesNotMatch(await readFile(path.join(extracted, "bin/memory.mjs"), "utf8"), /pre_llm_call|CODEX_HOME|ANTIGRAVITY_CONFIG_DIR|GEMINI_CLI_HOME/, "the Claude bundle carries no other host adapter");
+        } else {
+          const native = JSON.parse(await readFile(path.join(extracted, "gemini-extension.json"), "utf8"));
+          assert.equal(native.name, "chibako");
+          assert.deepEqual(native.mcpServers, {});
+          assert.deepEqual(Object.keys(hooks.hooks).sort(), ["AfterAgent", "AfterTool", "BeforeAgent", "SessionEnd", "SessionStart"]);
+          for (const [event, entries] of Object.entries(hooks.hooks)) {
+            const expected = { type: "command", command: 'node "${extensionPath}/bin/memory.mjs" gemini', timeout: event === "AfterTool" ? 3000 : 15000 };
+            assert.deepEqual(entries, [event === "AfterTool" ? { matcher: "*", hooks: [expected] } : { hooks: [expected] }]);
+          }
+          assert.doesNotMatch(await readFile(path.join(extracted, "bin/memory.mjs"), "utf8"), /pre_llm_call|CLAUDE_CONFIG_DIR|CODEX_HOME|ANTIGRAVITY_CONFIG_DIR/, "the Gemini bundle carries no other host adapter");
         }
       }
     }
@@ -117,10 +140,13 @@ assert calls[0]['env']['PLUGIN_ROOT'] == str(m._PLUGIN_ROOT)
 
 // plugins/ is rebuilt and released by .github/workflows/plugin-release.yml after merge, so PRs may leave it stale.
 test("each committed marketplace plugin carries its own released version and points at plugins/", async () => {
+  const { targetNames } = await import(path.join(root, "scripts/build-memory-plugins.mjs"));
   const versions = JSON.parse(await readFile(path.join(root, "plugin-versions.json"), "utf8"));
-  assert.deepEqual(Object.keys(versions).sort(), ["claude", "codex", "hermes"]);
+  const released = Object.keys(versions);
+  assert.ok(released.every((name) => targetNames.includes(name)));
+  for (const runtime of ["claude", "codex", "hermes"]) assert.ok(released.includes(runtime));
   assert.equal(JSON.parse(await readFile(path.join(root, "plugin.json"), "utf8")).version, undefined, "no shared version");
-  for (const runtime of ["claude", "codex", "hermes"]) {
+  for (const runtime of released) {
     const published = JSON.parse(await readFile(path.join(root, "plugins", runtime, "plugin.json"), "utf8"));
     assert.equal(published.version, versions[runtime], `plugins/${runtime} is not released at ${versions[runtime]}`);
   }

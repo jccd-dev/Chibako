@@ -1,7 +1,7 @@
 name: Plugin release
 
 # Rebuilds each plugins/<target> after every merge to main and releases only targets whose output changed.
-# Targets (claude, codex, hermes) carry independent versions in plugin-versions.json.
+# Targets (claude, codex, hermes, antigravity, gemini) carry independent versions in plugin-versions.json.
 # The merged PR's "plugin: minor" label picks a minor bump for every changed target; otherwise it is a patch.
 # A failed target is withheld and reported; verified targets still release.
 # Pushes made with GITHUB_TOKEN start no workflows, so the release commit cannot loop.
@@ -18,7 +18,7 @@ on:
       target:
         description: Plugin target to release
         type: choice
-        options: [all, claude, codex, hermes]
+        options: [all, claude, codex, hermes, antigravity, gemini]
         default: all
 
 permissions:

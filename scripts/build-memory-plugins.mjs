@@ -61,6 +61,46 @@ export const targets = {
       await writeFile(join(directory, "plugin.json"), json({ ...manifest, version }));
     },
   },
+  antigravity: {
+    entries: { memory: "scripts/memory/antigravity/main.ts" },
+    pluginRoot: "${PLUGIN_ROOT}",
+    install: "Copy plugins/antigravity to <customization-root>/plugins/chibako (for example ~/.gemini/config/plugins/chibako or .agents/plugins/chibako), or register it in plugins.json.",
+    instructions: "Antigravity runs plugin hooks from the plugin root with PLUGIN_ROOT and PLUGIN_DATA set. Custom headers support in mcp_config.json and live hook delivery must be verified in a real Antigravity session before relying on automatic capture.\n\n",
+    async native(directory, manifest, version) {
+      const command = "node ./bin/memory.mjs antigravity";
+      await writeFile(join(directory, "hooks.json"), json({
+        "chibako-memory": {
+          SessionStart: [{ type: "command", command, timeout: 15 }],
+          PreInvocation: [{ type: "command", command, timeout: 15 }],
+          PostToolUse: [{ matcher: "*", hooks: [{ type: "command", command, timeout: 3 }] }],
+          Stop: [{ type: "command", command, timeout: 15 }],
+        },
+      }));
+      await writeFile(join(directory, "mcp_config.json"), json({ mcpServers: {} }));
+      await writeFile(join(directory, "plugin.json"), json({ name: manifest.name, version, author: manifest.author, homepage: manifest.homepage, repository: manifest.repository }));
+    },
+  },
+  gemini: {
+    entries: { memory: "scripts/memory/gemini/main.ts" },
+    pluginRoot: "${extensionPath}",
+    install: "gemini extensions install /path/to/plugins/gemini",
+    instructions: "Gemini CLI extension loading and live hook/httpUrl delivery must be verified in a real Gemini CLI session before relying on automatic capture.\n\n",
+    async native(directory, manifest, version) {
+      const hook = (timeout) => ({ type: "command", command: 'node "${extensionPath}/bin/memory.mjs" gemini', timeout });
+      await mkdir(join(directory, "hooks"), { recursive: true });
+      await writeFile(join(directory, "hooks/hooks.json"), json({
+        hooks: {
+          SessionStart: [{ hooks: [hook(15000)] }],
+          BeforeAgent: [{ hooks: [hook(15000)] }],
+          AfterTool: [{ matcher: "*", hooks: [hook(3000)] }],
+          AfterAgent: [{ hooks: [hook(15000)] }],
+          SessionEnd: [{ hooks: [hook(15000)] }],
+        },
+      }));
+      await writeFile(join(directory, "gemini-extension.json"), json({ name: manifest.name, version, description: manifest.description, mcpServers: {} }));
+      await writeFile(join(directory, "plugin.json"), json({ ...manifest, version }));
+    },
+  },
 };
 export const targetNames = Object.keys(targets);
 
@@ -102,10 +142,11 @@ export async function buildMemoryPlugins(output = join(root, "dist/plugins"), { 
   await mkdir(output, { recursive: true });
   for (const runtime of only) {
     if (!targets[runtime]) throw new Error(`Unknown plugin target: ${runtime}`);
-    if (!/^\d+\.\d+\.\d+$/.test(versions[runtime] ?? "")) throw new Error(`Missing ${runtime} version in plugin-versions.json`);
+    const version = versions[runtime] ?? "0.0.0";
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid ${runtime} version in plugin-versions.json`);
     const directory = join(output, runtime);
-    await buildTarget(runtime, directory, manifest, versions[runtime]);
-    if (archives) execFileSync("tar", ["-czf", join(output, `chibako-${runtime}-${versions[runtime]}.tar.gz`), "-C", directory, "."]);
+    await buildTarget(runtime, directory, manifest, version);
+    if (archives) execFileSync("tar", ["-czf", join(output, `chibako-${runtime}-${version}.tar.gz`), "-C", directory, "."]);
   }
 }
 

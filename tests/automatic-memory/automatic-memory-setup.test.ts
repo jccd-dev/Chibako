@@ -13,8 +13,10 @@ import type { MemoryCall, Runtime } from "../../scripts/memory/runtime";
 import { codex } from "../../scripts/memory/codex/adapter";
 import { claude } from "../../scripts/memory/claude/adapter";
 import { hermes } from "../../scripts/memory/hermes/adapter";
+import { antigravity } from "../../scripts/memory/antigravity/adapter";
+import { gemini } from "../../scripts/memory/gemini/adapter";
 
-const hosts = { codex, claude, hermes };
+const hosts = { codex, claude, hermes, antigravity, gemini };
 
 const root = mkdtempSync(join(tmpdir(), "chibako-memory-setup-test-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -47,11 +49,12 @@ process.exit(${exitCode});
 function fixture(runtime: Runtime, name = "default") {
   const base = join(root, `${runtime}-${name}`);
   const directory = join(base, "private", "profile");
-  const hostFile = join(base, "host", runtime === "codex" ? "config.toml" : runtime === "claude" ? ".claude.json" : "config.yaml");
+  const fileName = runtime === "codex" ? "config.toml" : runtime === "claude" ? ".claude.json" : runtime === "antigravity" ? "mcp_config.json" : runtime === "gemini" ? "settings.json" : "config.yaml";
+  const hostFile = join(base, "host", fileName);
   mkdirSync(join(base, "host"), { recursive: true });
   const original = runtime === "codex" ? "# keep this comment\n[other]\nvalue = 7\n"
-    : runtime === "claude" ? JSON.stringify({ custom: { keep: true }, mcpServers: { other: { url: "https://other.test/mcp" } } }, null, 2) + "\n"
-    : "custom:\n  keep: true\nmcp_servers:\n  other:\n    url: https://other.test/mcp\n";
+    : runtime === "hermes" ? "custom:\n  keep: true\nmcp_servers:\n  other:\n    url: https://other.test/mcp\n"
+    : JSON.stringify({ custom: { keep: true }, mcpServers: { other: { url: "https://other.test/mcp" } } }, null, 2) + "\n";
   writeFileSync(hostFile, original, { mode: 0o600 });
   return { directory, hostFile, original, endpoint: "https://vault.example/mcp", key: "test-secret-key" };
 }

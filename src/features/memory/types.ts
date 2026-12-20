@@ -18,7 +18,7 @@ export type MemoryWriteInput = z.infer<typeof memoryWriteSchema>;
 export const memoryReadSchema = memoryWriteSchema.pick({ project: true, role: true, subject: true, session_id: true });
 
 const sessionIdentity = z.object({
-  runtime: z.enum(["codex", "claude", "hermes"]), session_id: identity, project: projectSchema.optional(),
+  runtime: z.enum(["codex", "claude", "hermes", "antigravity", "gemini"]), session_id: identity, project: projectSchema.optional(),
   // A runtime-side hash of the host thread; sessions sharing it resume one checkpoint.
   thread_key: z.string().regex(/^[a-f0-9]{64}$/).optional().describe("all actions: optional 64-hex hash of the host thread; sessions in one thread share its checkpoint"),
   workstream: z.boolean().optional().describe("opt in to plain checkpoint titles and automatic workstream joins; thread_key also opts in"),
