@@ -1,0 +1,37 @@
+{
+  "chibako-memory": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./bin/memory.mjs antigravity",
+        "timeout": 15
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./bin/memory.mjs antigravity",
+        "timeout": 15
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./bin/memory.mjs antigravity",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./bin/memory.mjs antigravity",
+        "timeout": 15
+      }
+    ]
+  }
+}
