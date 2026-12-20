@@ -38,10 +38,14 @@ function nodeTests(files, extra = {}) {
 // Restores a withheld target's committed output, version and marketplace entry.
 async function withhold(target, committed) {
   // A target never released before has no committed output to restore.
-  if (git("ls-tree", "HEAD", `plugins/${target}`).trim()) git("checkout", "HEAD", "--", `plugins/${target}`);
-  else await rm(join(root, "plugins", target), { recursive: true, force: true });
-  git("clean", "-fdq", "--", `plugins/${target}`);
-  await writeVersions({ ...(await readVersions()), [target]: committed });
+  if (git("ls-tree", "HEAD", `plugins/${target}`).trim()) {
+    git("checkout", "HEAD", "--", `plugins/${target}`);
+    git("clean", "-fdq", "--", `plugins/${target}`);
+  } else await rm(join(root, "plugins", target), { recursive: true, force: true });
+  const next = { ...(await readVersions()) };
+  if (committed === undefined) delete next[target];
+  else next[target] = committed;
+  await writeVersions(next);
   // Only the Claude target writes the root Claude marketplace entry.
   if (target === "claude") git("checkout", "HEAD", "--", ".claude-plugin/marketplace.json");
 }
@@ -55,10 +59,10 @@ export async function releaseMemoryPlugins(level = "patch", selection = "all") {
   // Rebuild at the committed versions: only real output differences count, never a version edit.
   await publishMemoryPlugins(selected);
   const changed = selected.filter((target) => git("status", "--porcelain", "--", `plugins/${target}`).trim());
-  const results = Object.fromEntries(selected.map((target) => [target, { status: "unchanged", version: committed[target] }]));
+  const results = Object.fromEntries(selected.map((target) => [target, { status: "unchanged", version: committed[target] ?? "0.0.0" }]));
   if (!changed.length) return results;
   const versions = { ...committed };
-  for (const target of changed) versions[target] = bumpVersion(committed[target], level);
+  for (const target of changed) versions[target] = bumpVersion(committed[target] ?? "0.0.0", level);
   await writeVersions(versions);
   await publishMemoryPlugins(changed);
 
@@ -68,8 +72,8 @@ export async function releaseMemoryPlugins(level = "patch", selection = "all") {
     const reason = !sharedPassed ? "shared memory tests failed" : !nodeTests([packageTest], { CHIBAKO_PLUGIN_TARGET: target }) ? `${target} package tests failed` : "";
     if (reason) {
       await withhold(target, committed[target]);
-      results[target] = { status: "withheld", version: committed[target], reason };
-    } else results[target] = { status: "released", version: versions[target], previous: committed[target] };
+      results[target] = { status: "withheld", version: committed[target] ?? "0.0.0", reason };
+    } else results[target] = { status: "released", version: versions[target], previous: committed[target] ?? null };
   }
   return results;
 }

@@ -16,7 +16,7 @@ const stageInputSchema = z.object({
   session_id: z.string().min(1).max(200), hook_event_name: z.string(), cwd: z.string().max(4096).optional(),
   turn_id: z.string().optional(), prompt: z.string().optional(), stop_hook_active: z.boolean().optional(),
 }).passthrough();
-export const usage = `Usage: memory.mjs <codex|claude|hermes> [hook|stage|inspect|setup|status|doctor|pause|resume|disconnect] [--profile <name>] [--profile-dir <absolute path>] [--session <id>]
+export const usage = `Usage: memory.mjs <codex|claude|hermes|antigravity|gemini> [hook|stage|inspect|setup|status|doctor|pause|resume|disconnect] [--profile <name>] [--profile-dir <absolute path>] [--session <id>]
   hook     read a host hook event on stdin
   stage    read {"checkpoint"|"finish"|"skip"|"continue": ...} on stdin; expected_revision may sit inside it or beside it
   inspect  show this session's pending checkpoint and latest receipt (needs --session; read-only, offline)
@@ -73,6 +73,7 @@ export async function runMemoryCli(host: HostAdapter, argv = process.argv.slice(
       // The stage command carries the hook's session so agents need not supply it.
       input = stageInputSchema.parse(args.values.session ? { ...z.record(z.string(), z.unknown()).parse(payload), session_id: args.values.session, hook_event_name: "Checkpoint" } : payload);
     } else input = host.hookInput(payload);
+    if (input.hook_event_name === "Noop") { process.stdout.write("{}\n"); return; }
     // A skipped count (e.g. a parallel hook holds the lock) must not surface as a user-visible failure.
     countingOnly = action === "hook" && input.hook_event_name === "PostToolUse";
     const connection = connectMemory(profile?.endpoint || process.env.CHIBAKO_MEMORY_MCP_URL || "", profile?.api_key || process.env.CHIBAKO_MEMORY_API_KEY || "", profile?.principal_id, profile?.area);

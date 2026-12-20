@@ -12,7 +12,7 @@ import { defaultThresholds, type ActivityThresholds } from "./profile";
 import { gitActivity } from "./project";
 import { costSchema, countCapture, countCheckpointRequest, countInjected, type Cost } from "./cost";
 
-export type Runtime = "codex" | "claude" | "hermes";
+export type Runtime = "codex" | "claude" | "hermes" | "antigravity" | "gemini";
 export type MemoryCall = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 const stateSchema = z.object({
   binding: z.object({ endpoint: z.string(), principal_id: z.string(), area: z.string() }).optional(),
@@ -228,6 +228,7 @@ export async function runMemoryEvent(options: {
 }): Promise<MemoryResult> {
   if (!options.enabled) return {};
   const { runtime, input, directory, call } = options;
+  if (input.hook_event_name === "Noop") return {};
   if (input.subagent) {
     if (options.stage !== undefined) throw new MemoryClientError("Memory cannot be staged from a subagent session. Stage from the parent session.");
     return {};
@@ -316,10 +317,11 @@ export async function runMemoryEvent(options: {
       countCheckpointRequest(state.stats);
       return `Memory checkpoint due. Default to {"skip": "reason"} if nothing non-derivable was learned and no unfinished handoff needs continuity. Only save what cannot be looked up from code/git/docs (no paths, diffs, logs, or commands): {"checkpoint": {"title": "<label>", "content": "open blocker/next step, decisions & rejected approaches (why), external context (<=4000 chars)"}, "now_line": "<=140 chars next action"}. Done: {"finish": {}} (optional retain). Existing note: read memory_session action read first, pass "expected_revision". Stop is not completion. Stage: ${options.stageCommand || "see integrations/agent-memory/README.md"}.`;
     };
-    const promptOnly = (runtime === "codex" || runtime === "claude") && Boolean(options.promptRequests);
+    const promptOnly = runtime !== "hermes" && Boolean(options.promptRequests);
+    const toolPromptRequests = (runtime === "codex" || runtime === "claude") && Boolean(options.promptRequests);
     if (event === "PostToolUse") {
       state.tools++;
-      const context = promptOnly && !state.pending && !state.dueRequested && due()
+      const context = toolPromptRequests && !state.pending && !state.dueRequested && due()
         ? await dueNote() : undefined;
       await save();
       return context ? { context } : {};

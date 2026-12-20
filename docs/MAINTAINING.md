@@ -10,7 +10,7 @@ memory plugins get released. Contributors read [CONTRIBUTING.md](../CONTRIBUTING
 - **Check**: an automatic test CI runs on a PR. ✅ passed, ❌ a real problem.
 - **Squash and merge**: all of a PR's commits become one commit on `main`. It's the
   only merge method enabled, and the branch is deleted afterwards.
-- **Plugin target**: one installable package: `claude`, `codex` or `hermes`.
+- **Plugin target**: one installable package: `claude`, `codex`, `hermes`, `antigravity`, or `gemini`.
 - **Plugin version**: each target's number in `plugin-versions.json`, for example
   `0.4.1`. Targets are versioned separately; users only get an update for their
   target when its number goes up.

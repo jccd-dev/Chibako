@@ -23,4 +23,4 @@ export function setServer(data: Record<string, unknown>, field: string, connecti
   return digest(JSON.stringify(connection));
 }
 /** Hand-installed memory hooks that would double-fire beside the packaged ones. */
-export const manualHook = /scripts\/agent-memory|integrations\/agent-memory|memory\.mjs[^\n]*\b(?:codex|claude|hermes)\b/;
+export const manualHook = /scripts\/agent-memory|integrations\/agent-memory|memory\.mjs[^\n]*\b(?:codex|claude|hermes|antigravity|gemini)\b/;

@@ -90,7 +90,7 @@ test("REST and MCP session lifecycle share identity, completion and scope reject
     assert.ok(field in advertised.properties, `memory_session advertises ${field}`);
   }
   assert.deepEqual(advertised.properties.action.enum, ["read", "save", "finish", "continue", "activity"]);
-  assert.deepEqual(advertised.properties.runtime.enum, ["codex", "claude", "hermes"]);
+  assert.deepEqual(advertised.properties.runtime.enum, ["codex", "claude", "hermes", "antigravity", "gemini"]);
   assert.deepEqual([...(advertised.required ?? [])].sort(), ["action", "runtime", "session_id"]);
   const input = { action: "save", runtime: "codex", session_id: "fixture-session", request_id: randomUUID(), title: "Protocol session", content: "Useful work", now_line: "Continue", expected_revision: null };
   const response = await postMemory(rest(key.key, "POST", input));
