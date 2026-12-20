@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { assertCollectionMember } from "../features/collections/collections";
 import { validateTaskProperties } from "../features/tasks/projects";
 import { getDb, now, uid } from "./db";
@@ -190,9 +191,15 @@ export function duplicateNote(id: string, properties?: Record<string, PropValue 
   })();
 }
 
+export function noteRevision(note: Note): string {
+  return createHash("sha256")
+    .update(JSON.stringify([note.id, note.title, note.folder, note.content, note.kind, note.is_pinned]))
+    .digest("hex");
+}
+
 export interface UpdateNoteInput {
   collection?: {folder:string; revision:number};
-  expected_revision?: number;
+  expected_revision?: number | string;
   title?: string;
   folder?: string;
   content?: string;
@@ -210,8 +217,11 @@ function updateNoteRecord(id: string, input: UpdateNoteInput): Note | null {
   const db = getDb();
   const existing = getNote(id, true);
   if (!existing) return null;
-  if (input.expected_revision !== undefined && (existing.deleted_at !== null || input.expected_revision !== existing.content_revision)) {
+  if (typeof input.expected_revision === "number" && (existing.deleted_at !== null || input.expected_revision !== existing.content_revision)) {
     throw new NoteInputError("This note changed elsewhere. Copy your draft before reloading the latest version.", 409);
+  }
+  if (typeof input.expected_revision === "string" && noteRevision(existing) !== input.expected_revision) {
+    throw new NoteInputError("revision_conflict: Note was modified; read it again and merge before retrying.", 409);
   }
 
   if (input.collection) assertCollectionMember(id,input.collection);
@@ -376,6 +386,7 @@ export interface SearchOptions {
   folder?: string;
   /** Match titles only. */
   titleOnly?: boolean;
+  limit?: number;
 }
 
 export function searchNotes(query: string, propertyFilters: PropertyFilter[] = [], options: SearchOptions = {}): SearchResult[] {
@@ -386,18 +397,19 @@ export function searchNotes(query: string, propertyFilters: PropertyFilter[] = [
   // is an FTS5 syntax error, so drop empties before building the MATCH query.
   const terms = clean.split(/\s+/).filter((t) => t && (!options.anyTerm || t.length > 1)).slice(0, options.anyTerm ? 24 : undefined);
   const folder = options.folder ? normalizeFolder(options.folder) : "";
+  const limit = Math.max(1, Math.min(500, options.limit ?? 50));
   if (!terms.length && propertyFilters.length) {
     // Property-only filter: skip FTS and scan the property cache directly.
     return filterByProperties(listNotes(), propertyFilters)
       .filter((n) => !folder || n.folder.toLowerCase() === folder.toLowerCase() || n.folder.toLowerCase().startsWith(`${folder.toLowerCase()}/`))
-      .slice(0, 50)
+      .slice(0, limit)
       .map((n) => ({ ...n, snippet: "", score: 0 }));
   }
   if (!terms.length) return [];
   // Quoting keeps hyphens and FTS keywords (AND/OR/NOT/NEAR) literal.
   const match = terms.map((t) => `"${t}"*`).join(options.anyTerm ? " OR " : " AND ");
   const q = options.titleOnly ? `title : (${match})` : match;
-  // Folder, trash and property filters are part of the query so the 50-row limit applies after them.
+  // Folder, trash and property filters are part of the query so the row limit applies after them.
   if (propertyFilters.length) db.function("note_properties_match", (raw: unknown) => {
     const props = parsePropsColumn(raw);
     return propertyFilters.every((f) => matchProperty(props, f)) ? 1 : 0;
@@ -408,9 +420,9 @@ export function searchNotes(query: string, propertyFilters: PropertyFilter[] = [
       FROM notes_fts
       WHERE notes_fts MATCH ?${folder ? " AND (folder = ? COLLATE NOCASE OR lower(substr(folder, 1, length(?) + 1)) = lower(? || '/'))" : ""}
         AND EXISTS (SELECT 1 FROM notes n WHERE n.id = notes_fts.id AND n.deleted_at IS NULL${propertyFilters.length ? " AND note_properties_match(n.properties)" : ""})
-      ORDER BY score LIMIT 50
+      ORDER BY score LIMIT ?
     `)
-    .all(q, ...(folder ? [folder, folder, folder] : [])) as Array<{ id: string; score: number; snippet: string }>;
+    .all(q, ...(folder ? [folder, folder, folder] : []), limit) as Array<{ id: string; score: number; snippet: string }>;
   const byId = new Map<string, NoteSummary>(listNotes().map((n) => [n.id, n]));
   return rows.flatMap((r) => {
     const summary = byId.get(r.id);

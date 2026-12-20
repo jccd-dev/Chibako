@@ -3,7 +3,7 @@
   "mcpServers": {
     "chibako": {
       "type": "streamable-http",
-      "url": "https://chibako.jccdlabs.com/mcp"
+      "url": "https://your-chibako-host.example/mcp"
     }
   }
 }
