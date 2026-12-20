@@ -72,11 +72,13 @@ test("memory_save creates a Fact note that Recall finds, REST and MCP match, and
     const found = await recall({ query: "invoices business day" });
     assert.ok(found.some((item) => item.id === fact.id), "Recall finds the Fact note");
 
-    // Retry on either transport returns the same Note and writes nothing.
+    // Retry on either transport returns the same Note, writes nothing, and never self-matches in similar_notes.
     const again = (await rpc(key, "memory_save", { content: "Invoices are issued on the last business day.\nDetails follow.", note_id: related.id, project: "chibako", source: "other" })).structuredContent;
     assert.equal(again.id, fact.id);
+    assert.equal(again.similar_notes, undefined);
     const viaRest = (await (await rest(key, { content: "Invoices are issued on the last business day.\nDetails follow.", note_id: related.id, project: "chibako" })).json()).observation;
     assert.equal(viaRest.id, fact.id);
+    assert.equal(viaRest.similar_notes, undefined);
     assert.equal(counts().notes, before.notes + 1);
 
     // Same derived title, different fact: a numbered title is created and similar_notes flags the existing match.

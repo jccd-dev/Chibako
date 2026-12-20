@@ -119,6 +119,7 @@ export function saveFact(raw: unknown): FactReceipt {
     if (!write.success) throw new MemoryError("Invalid fact", 400, "invalid_input");
     const receipt = persist(FACT_ACTOR, folder, write.data);
     const note = getNote(receipt.note_id)!;
-    return { id: note.id, note_id: input.note_id ?? null, created_at: note.created_at, saved: true, ...(similar.length ? { similar_notes: similar } : {}) };
+    const similarNotes = similar.filter((match) => match.id !== note.id);
+    return { id: note.id, note_id: input.note_id ?? null, created_at: note.created_at, saved: true, ...(similarNotes.length ? { similar_notes: similarNotes } : {}) };
   }).immediate();
 }
