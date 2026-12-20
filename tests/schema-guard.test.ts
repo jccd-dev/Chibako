@@ -104,3 +104,29 @@ test("schema 1 upgrades preserve existing notes and memory registrations", async
     rmSync(vault, { recursive: true, force: true });
   }
 });
+
+test("schema 10 tasks enter Inbox without rewriting their Markdown or inferring a project", async () => {
+  const vault = mkdtempSync(join(tmpdir(), "chibako-task-migration-"));
+  process.env.CHIBAKO_DATA_DIR = vault;
+  const { getDb } = await import("../src/lib/db");
+  const { createNote, getNote } = await import("../src/lib/notes");
+  const { listTasks } = await import("../src/features/tasks/tasks");
+  try {
+    const db = getDb();
+    const content = "---\ntype: task\nproject: Existing label\nstatus: Legacy\n---\nKeep [[Existing link]]";
+    const task = createNote({ title: "Existing task", folder: "Project/Tasks", content });
+    db.exec(`DROP TRIGGER note_content_revision;
+      DROP INDEX idx_task_project;
+      DROP TABLE task_projects;
+      ALTER TABLE notes DROP COLUMN content_revision;
+      PRAGMA user_version = 10;`);
+    db.close();
+    assert.deepEqual(listTasks(null).tasks, [{
+      id: task.id, title: "Existing task", folder: "Project/Tasks", status: "Legacy", project_id: null, content_revision: 1, status_group: null,
+    }]);
+    assert.equal(getNote(task.id)?.content, content);
+  } finally {
+    getDb().close();
+    rmSync(vault, { recursive: true, force: true });
+  }
+});

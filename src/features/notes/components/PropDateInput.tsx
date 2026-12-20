@@ -7,7 +7,8 @@ import { Calendar } from "@/components/ui/calendar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export function PropDateInput({ value, onCommit, ariaLabel }: {
+export function PropDateInput({ id, value, onCommit, ariaLabel }: {
+  id: string;
   value: string;
   onCommit: (raw: string) => void;
   ariaLabel: string;
@@ -21,10 +22,11 @@ export function PropDateInput({ value, onCommit, ariaLabel }: {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
+        id={id}
         aria-label={ariaLabel}
-        className={cn(buttonVariants({ variant: "ghost" }), "min-w-0 flex-1 justify-start truncate font-normal")}
+        className={cn(buttonVariants({ variant: "ghost" }), "min-w-0 justify-start truncate font-normal tabular-nums")}
       >
-        {selected ? format(selected, "MMM d, yyyy") : value || <span className="text-muted-foreground">—</span>}
+        {selected ? format(selected, "MMM d, yyyy") : value || <span className="text-muted-foreground">Empty</span>}
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar

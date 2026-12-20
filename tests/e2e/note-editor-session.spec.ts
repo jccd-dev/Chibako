@@ -77,7 +77,7 @@ test("editor saves a create, queues edits, and retains a failed patch for Retry"
 
   await content.fill("second body");
   releaseCreate();
-  await expect.poll(() => patchBody).toEqual({ content: "second body" });
+  await expect.poll(() => patchBody).toEqual({ content: "second body", expected_revision: 1 });
   await expect(page).toHaveURL(/\/app\/note\/(?!new$)[^/]+$/);
   await expect.poll(async () => {
     const response = await page.request.get(`/api/notes/${page.url().split("/").at(-1)}`);
@@ -404,4 +404,24 @@ test("deleting a Note and choosing Undo restores it", async ({ page }) => {
   await expect(page).toHaveURL(`/app/note/${note.id}`);
   await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title);
   await expect(page.getByRole("textbox", { name: "Note content" })).toHaveValue(note.content);
+});
+
+test("choosing the active Markdown or Split view again returns to the normal editor", async ({ page }) => {
+  await authenticate(page);
+  await page.evaluate(() => localStorage.setItem("chibako_view", "write"));
+  const note = await createNote(page, "View toggle note", "toggle body");
+  await page.goto(`/app/note/${note.id}`);
+  const source = page.getByRole("textbox", { name: "Note content" });
+  await expect(page.locator(".wt-editor")).toBeVisible();
+  for (const name of ["Markdown", "Split"]) {
+    const item = page.getByRole("menuitem", { name });
+    await page.getByRole("button", { name: "Note actions" }).click();
+    await item.click();
+    await expect(source).toBeVisible();
+    await page.getByRole("button", { name: "Note actions" }).click();
+    await expect(item).toContainText("✓");
+    await item.click();
+    await expect(source).toHaveCount(0);
+    await expect(page.locator(".wt-editor")).toBeVisible();
+  }
 });

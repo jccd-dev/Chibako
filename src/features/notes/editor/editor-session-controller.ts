@@ -145,7 +145,11 @@ export function createEditorSessionController(
       }
 
       if (saveVersion !== version) continue;
-      document = { ...document, note: updated };
+      if (current && patch.content === undefined && updated.content_revision !== current.content_revision) {
+        if (pending.content === undefined) document = { ...document, note: updated, content: updated.content };
+      } else {
+        document = { ...document, note: updated };
+      }
       dirty = Object.keys(pending).length > 0;
       setSaveState(dirty ? "unsaved" : "saved");
       // A switch-flushed save still invalidates shared views. The adapter must
@@ -230,14 +234,17 @@ export function createEditorSessionController(
 
     refreshFromServer(serverNote: Note): void {
       if (disposed) return;
-      const next = { ...document, note: serverNote };
+      const next = { ...document };
       if (!fieldIsOwned("title")) next.title = serverNote.title;
       if (!fieldIsOwned("folder")) next.folder = serverNote.folder;
       if (!fieldIsOwned("kind")) next.kind = serverNote.kind;
       if (!fieldIsOwned("is_pinned")) next.pinned = serverNote.is_pinned === 1;
       // A server organization refresh must not replace content while any save
       // is active, even when that save only changes metadata.
-      if (!fieldIsOwned("content") && !persistPromise) next.content = serverNote.content;
+      if (!fieldIsOwned("content") && !persistPromise) {
+        next.content = serverNote.content;
+        next.note = serverNote;
+      }
       document = next;
       publish();
     },

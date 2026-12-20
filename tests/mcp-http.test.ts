@@ -96,3 +96,20 @@ test("remote MCP enforces failed-auth and authenticated request limits", async (
   assert.equal(authenticatedLimited.status, 429);
   assert.equal(authenticatedLimited.headers.get("retry-after"), "60");
 });
+
+test("remote task changes require write scope and the current revision", async () => {
+  const key = createApiKey("Task writer", ["notes:read", "notes:write"]).key;
+  async function call(name: string, args: object, bearer = key) {
+    const response = await POST(request({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, bearer));
+    return (await response.json()).result;
+  }
+  const { id, content_revision } = (await call("create_task", { title: "HTTP task" })).structuredContent;
+  const patch = { id, expected_revision: content_revision, status: "Done" };
+  assert.equal((await call("update_task", patch, readKey)).isError, true);
+  assert.equal((await call("get_task", { id }, readKey)).structuredContent.properties.status, "Not started");
+  assert.equal((await call("update_task", patch)).isError, undefined);
+  assert.equal((await call("move_task", { id, expected_revision: content_revision, project_id: null, status: "In progress" })).isError, true);
+  const saved = (await call("get_task", { id })).structuredContent;
+  assert.equal(saved.folder, "Tasks");
+  assert.equal(saved.status_group, "done");
+});

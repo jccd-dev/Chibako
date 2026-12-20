@@ -1,3 +1,6 @@
+import { getProject, projectPage } from "../features/tasks/projects";
+import { taskStatuses } from "../features/tasks/workflow";
+import { getTask, listTasks, saveTask, taskOverview } from "../features/tasks/tasks";
 import { confirmStatement } from "../features/finance/statements";
 import { getCardPaymentOptions, recordCardPayment } from "../features/finance/card-payments";
 import { recordCardPaymentSchema } from "../features/finance/credit-cycle-types";
@@ -10,6 +13,7 @@ import { MemoryError, factSaveSchema, memoryReadSchema, memoryWriteSchema, proje
 import type { ApiKeyPrincipal } from "../server/auth/api-key-authorization";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { resolveProperties } from "../features/collections/collections";
 import { getPropertyDefs } from "../lib/properties";
 import {
   listNotes,
@@ -155,6 +159,83 @@ if (options.memoryPrincipal?.scopes.includes("memory:write")) {
   }, (args) => memoryResult(() => readMemory(principal, args)));
 }
 
+const taskId = z.string().uuid();
+const page = {
+  limit: z.number().int().min(1).max(100).optional(),
+  offset: z.number().int().nonnegative().safe().optional(),
+};
+const label = z.string().trim().min(1).max(200).regex(/^[^\r\n]+$/);
+const day = z.string().date();
+const fieldKey = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
+const fieldValue = z.union([z.string().max(2000).regex(/^[^\r\n]*$/), z.number().finite(), z.boolean()]);
+const taskFilters = {
+  project_id: taskId.nullable().optional(), status: label.optional(), status_group: z.enum(["todo", "doing", "done"]).optional(),
+  priority: label.optional(), from: day.optional(), to: day.optional(), completed: z.boolean().optional(), fields: z.record(fieldKey, fieldValue).optional(),
+};
+const changes = {
+  status: label.optional(), priority: label.nullable().optional(), date: day.nullable().optional(), end_date: day.nullable().optional(),
+  fields: z.record(fieldKey, fieldValue.nullable()).optional(),
+};
+const revision = { id: taskId, expected_revision: z.number().int().positive().safe() };
+
+function taskResult(operation: () => object) {
+  try { return ok(operation()); }
+  catch (error) { return fail(error instanceof NoteInputError && authorized(["notes:read"]) ? error.message : "Task operation failed."); }
+}
+
+if (authorized(["notes:read"])) {
+  server.registerTool("list_projects", {
+    title: "List projects", description: "Page through active task pages by folder and title.",
+    inputSchema: z.object(page).strict(), annotations: READ_ONLY,
+  }, ({ limit, offset }) => taskResult(() => projectPage(limit, offset)));
+
+  server.registerTool("get_project", {
+    title: "Get project", description: "Read the task page's workflow, exact statuses, completion groups and typed fields.",
+    inputSchema: z.object({ id: taskId }).strict(), annotations: READ_ONLY,
+  }, ({ id }) => taskResult(() => {
+    const project = getProject(id);
+    if (!project) throw new NoteInputError("Task page not found.", 404);
+    return { ...project, statuses: taskStatuses(project, getPropertyDefs()) };
+  }));
+
+  server.registerTool("list_tasks", {
+    title: "List tasks",
+    description: "Omit project_id for all tasks or use null for tasks with no task page. Match exact status, status_group, priority, completed, inclusive date overlap and exact field values. Use content_revision for edits.",
+    inputSchema: z.object({ ...taskFilters, ...page }).strict(), annotations: READ_ONLY,
+  }, ({ project_id, limit, offset, status, status_group, ...filters }) =>
+    taskResult(() => listTasks(project_id, limit, offset, { ...filters, exactStatus: status, group: status_group })));
+
+  server.registerTool("get_task", {
+    title: "Get task", description: "Read current task properties and revision. Use read_note with the same ID for Markdown.",
+    inputSchema: z.object({ id: taskId }).strict(), annotations: READ_ONLY,
+  }, ({ id }) => taskResult(() => getTask(id)));
+
+  server.registerTool("get_task_overview", {
+    title: "Get task overview",
+    description: "Count filtered tasks, completed, unfinished, overdue, due today and upcoming (next six days). Pass today in your local YYYY-MM-DD.",
+    inputSchema: z.object({ ...taskFilters, today: day }).strict(), annotations: READ_ONLY,
+  }, ({ today, status, status_group, ...filters }) =>
+    taskResult(() => taskOverview({ ...filters, exactStatus: status, group: status_group }, today)));
+}
+
+if (authorized(["notes:write"])) {
+  server.registerTool("create_task", {
+    title: "Create task", description: "Create a task in Tasks/ by default. Omit project_id for no task page. Status defaults to the first workflow choice.",
+    inputSchema: z.object({ title: label, folder: z.string().max(512).optional(), ...changes, project_id: taskId.nullable().optional() }).strict(), annotations: MUTATING,
+  }, (args) => taskResult(() => saveTask(args)));
+
+  server.registerTool("update_task", {
+    title: "Update task", description: "Patch task details using the current content_revision as expected_revision. Read again on conflict. Null clears a date, priority or project field.",
+    inputSchema: z.object({ ...revision, ...changes }).strict(), annotations: MUTATING,
+  }, (args) => taskResult(() => saveTask(args)));
+
+  server.registerTool("move_task", {
+    title: "Move task", description: "Reassign a task by project_id (null for no task page), keeping the note in its current folder. Supply a compatible status and destination fields when needed. Null clears an incompatible field.",
+    inputSchema: z.object({ ...revision, project_id: taskId.nullable(), status: changes.status, fields: changes.fields }).strict(),
+    annotations: MUTATING,
+  }, (args) => taskResult(() => saveTask(args)));
+}
+
 if (authorized(["notes:read"])) server.registerTool("list_notes", {
   title: "List notes",
   description: "List all notes. Returns only ids, titles, folders and kinds — a tiny payload, ideal for building an index. Optionally filter by folder, kind (note|wiki|index), or a property (prop_key + prop_value, substring match; tags match any item).",
@@ -292,20 +373,30 @@ if (authorized(["notes:write"])) server.registerTool("create_note", {
   annotations: MUTATING,
 }, (args: { title?: string; folder?: string; content: string; kind?: NoteKind; properties?: Record<string, string | number | boolean | string[] | null> }) => {
   if (!authorized(["notes:write"])) return deny();
-  const note = createNote({ title: args.title, folder: args.folder, content: args.content, kind: args.kind, properties: args.properties });
-  return ok({ id: note.id, title: note.title, folder: note.folder, properties: note.properties, created: true });
+  try {
+    const note = createNote({ title: args.title, folder: args.folder, content: args.content, kind: args.kind, properties: args.properties });
+    return ok({ id: note.id, title: note.title, folder: note.folder, properties: note.properties, created: true });
+  } catch (error) {
+    if (error instanceof NoteInputError) return fail(error.message);
+    throw error;
+  }
 });
 
 if (authorized(["notes:write"])) server.registerTool("update_note", {
   title: "Update note",
-  description: "Update a note by id. Pass only the fields to change (title, folder, content, kind, properties). Renaming a title automatically re-points all [[backlinks]]. properties merges into the existing frontmatter (null removes a key). Returns the updated note.",
+  description: "Update a note by id. Pass only the fields to change (title, folder, content, kind, properties). Renaming a title automatically re-points all [[backlinks]]. properties merges into the existing frontmatter (null removes a key). Call get_property_defs with note_id first. Returns the updated note.",
   inputSchema: z.object({ id: str, title: str.optional(), folder: str.optional(), content: str.optional(), kind: z.enum(NOTE_KINDS).optional(), properties: propPatch.optional() }).strict(),
   annotations: MUTATING,
 }, (args: { id: string; title?: string; folder?: string; content?: string; kind?: NoteKind; properties?: Record<string, string | number | boolean | string[] | null> }) => {
   if (!authorized(["notes:write"])) return deny();
-  const updated = updateNote(args.id, { title: args.title, folder: args.folder, content: args.content, kind: args.kind, properties: args.properties });
-  if (!updated) return fail("note not found");
-  return ok({ id: updated.id, title: updated.title, folder: updated.folder, properties: updated.properties, updated_at: updated.updated_at, saved: true });
+  try {
+    const updated = updateNote(args.id, { title: args.title, folder: args.folder, content: args.content, kind: args.kind, properties: args.properties });
+    if (!updated) return fail("note not found");
+    return ok({ id: updated.id, title: updated.title, folder: updated.folder, properties: updated.properties, updated_at: updated.updated_at, saved: true });
+  } catch (error) {
+    if (error instanceof NoteInputError) return fail(error.message);
+    throw error;
+  }
 });
 
 if (authorized(["notes:write"])) server.registerTool("set_properties", {
@@ -317,19 +408,32 @@ if (authorized(["notes:write"])) server.registerTool("set_properties", {
   if (!authorized(["notes:write"])) return deny();
   const note = noteFor(args);
   if (!note) return fail("note not found");
-  const updated = updateNote(note.id, { properties: args.properties });
-  if (!updated) return fail("note not found");
-  return ok({ id: updated.id, title: updated.title, properties: updated.properties, saved: true });
+  try {
+    const updated = updateNote(note.id, { properties: args.properties });
+    if (!updated) return fail("note not found");
+    return ok({ id: updated.id, title: updated.title, properties: updated.properties, saved: true });
+  } catch (error) {
+    if (error instanceof NoteInputError) return fail(error.message);
+    throw error;
+  }
 });
 
 if (authorized(["schema:read", "notes:read"])) server.registerTool("get_property_defs", {
   title: "Get property definitions",
-  description: "The vault's typed property dictionary (name, type, allowed options). Read this once to learn which properties (e.g. status, tags, category) notes carry and which values are canonical.",
-  inputSchema: z.object({}).strict(),
+  description: "Property definitions and allowed choices. Without context returns global defaults. Pass note_id for effective note, collection and project definitions, or folder for collection definitions. Context requires notes:read.",
+  inputSchema: z.object({ note_id: z.string().min(1).max(100).optional(), folder: z.string().min(1).max(512).optional() }).strict()
+    .refine((context) => !(context.note_id && context.folder), "Choose a note or folder context."),
   annotations: READ_ONLY,
-}, () => {
+}, (args: { note_id?: string; folder?: string }) => {
   if (!authorized(["schema:read", "notes:read"])) return deny();
-  return ok({ properties: getPropertyDefs() });
+  if (!args.note_id && !args.folder) return ok({ properties: getPropertyDefs() });
+  if (!authorized(["notes:read"])) return deny();
+  try {
+    return ok({ properties: resolveProperties(args).properties });
+  } catch (error) {
+    if (error instanceof NoteInputError) return fail(error.message);
+    throw error;
+  }
 });
 
 if (authorized(["notes:write"])) server.registerTool("delete_note", {

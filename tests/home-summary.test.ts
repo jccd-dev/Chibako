@@ -64,3 +64,11 @@ test("home summary lists pinned Notes before bookmarks and keeps agent memory ou
   assert.deepEqual(summary.agent?.map((entry) => [entry.note.title, entry.project]), [["Checkpoint", "chibako"], ["Shared fact", ""]]);
   assert.deepEqual(titles(summary.recent), ["Mine", "Pinned", "Marked"]);
 });
+
+
+test("home treats a project's completed status as done regardless of file folder", () => {
+  const shipped = note("Shipped", { type: "task", task_project_id: "release", status: "Shipped", date: "2026-11-14" }, { folder: "Anywhere" });
+  const summary = summarizeHome([shipped], "2026-11-15", { ...context, projects: [{ id: "release", statuses: [{ name: "Shipped", group: "done" }] }] });
+  assert.equal(summary.openTasks, 0);
+  assert.deepEqual(summary.overdue, []);
+});

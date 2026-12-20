@@ -145,7 +145,7 @@ export function CommandPalette() {
       if (!needle || a.label.toLowerCase().includes(needle)) items.push({ key: a.id, label: a.label, sub: a.hint, run: a.run, kind: "action" });
     }
     // Qualifier queries are searches, not titles.
-    const plain = !parsed.folder && !parsed.titleOnly && parsed.text;
+    const plain = !parsed.folder && !parsed.titleOnly && !parsed.properties && !parsed.project && parsed.text;
     if (plain && !notes.some((n) => n.title.toLowerCase() === needle)) {
       items.push({ key: "__create", label: `Create "${q.trim()}"`, run: () => void createTitled(q.trim()), kind: "create" });
     }
@@ -254,7 +254,7 @@ export function CommandPalette() {
         <div className="max-h-96 overflow-y-auto p-1.5" role="listbox" id="command-results" aria-busy={busy}>
           {!searching && (
             <p className="px-3 pb-2 pt-1 text-xs text-muted-foreground">
-              Search titles and note content. Tip: <code>note:</code> matches titles only, <code>folder:Name</code> limits to a folder.
+              Search titles and note content. Tip: <code>note:</code> matches titles only, <code>folder:Name</code> limits to a folder, and <code>project:</code>, <code>type:</code>, <code>status:</code> and <code>priority:</code> filter tasks.
             </p>
           )}
           {noMatches && (

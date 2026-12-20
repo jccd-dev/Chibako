@@ -2,47 +2,35 @@
 
 Read by the JCCDLabs skills. Edit by hand or rerun great-sage-setup. A missing section means the skill's built-in default.
 
-## Plans
-- Folder: .slime/plans/
-- Save: on request
-- When every slice is done: delete
-
-## Handoffs
-- Where: ask each time
-<!-- JC names the place per handoff: chat, a file, or Chibako memory -->
-
-## Checks
-- Typecheck: npm run typecheck
-- Lint: npm run lint
-- Tests: npm test
-- E2E: npm run test:e2e -- <spec>  (finance: npx playwright test -c playwright.finance.config.ts)
-- MCP: npm run test:mcp-stdio  (when the MCP factory or its imports change)
-- Build: npm run build  (framework, packaging, or cross-boundary changes)
-- Known failures: none
-- Full matrix: the "Verification and completion" table in AGENTS.md
-
-## Code comments
-- Policy: why-only
-
-## Verification procedures (Kaijin)
-- Folder: .agents/skills/
-
-## PRs
-- Base: main
-- Who merges: user
-- Merge method: squash
-- Body: problem first, Evidence, Merge danger
-- Never edit plugins/ or plugin-versions.json in a PR
-
 ## Models
-| Work | Model | Effort |
-| --- | --- | --- |
-| Test runs, lint, typecheck, builds | Haiku | low |
-| Complex multi-file implementation | Sonnet | medium |
-| Planning, diagnosis, review, final verification | Opus | high |
+| Work | Provider | Model | Effort |
+| --- | --- | --- | --- |
+| Mechanical edits, code mapping, test runs, log reading | Claude | Haiku 5.5 | low |
+| Mechanical edits, code mapping, test runs, log reading | Codex | GPT-6 Luna | low |
+| Bounded investigation, test-scope decisions | Claude | Sonnet 5.5 | medium |
+| Bounded investigation, test-scope decisions | Codex | GPT-6 Luna | medium |
+| Routine implementation and review, verification procedures | Claude | Sonnet 5.5 | medium |
+| Routine implementation and review, verification procedures | Codex | GPT-6.1 Sol | medium |
+| Routine implementation and review, verification procedures | Gemini | Gemini 4 Neon | medium |
+| Complex planning, hard diagnosis, risky review or implementation | Claude | Opus 5.5 | high |
+| Complex planning, hard diagnosis, risky review or implementation | Codex | GPT-6.3 Astra | high |
 
 ## Octagram
-- Members: Claude Opus high, GPT-6.2 Sol high
-- Allowed on: T3 Code
-- Use for: frontend design, plans, risky reviews, large PRs
+| Member | Effort |
+| --- | --- |
+| Claude Opus 5.5 | medium |
+| GPT-6.2 Sol | medium |
+| Gemini 4 Neon | medium |
+
 - Max rounds: 3
+- Pass score: none
+<!-- none: pass when every member is satisfied | 1-10: pass when the round average meets it -->
+
+## Plans
+- Folder: .slime/plans/
+- When every slice is done: delete
+<!-- delete | keep | move to <folder> -->
+
+## Handoffs
+- Where: memory tool (Chibako memory)
+<!-- chat only | .slime/handoffs/ | memory tool (name it) -->

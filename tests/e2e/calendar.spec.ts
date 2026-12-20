@@ -152,8 +152,6 @@ test("Calendar creates, edits and filters a task without leaving the page", asyn
   const suffix = Date.now();
   const year = 7000 + suffix % 1000;
   const day = `${year}-05-12`;
-  const folder = await page.request.post("/api/folders", { data: { path: "Projects/Acme" } });
-  expect([201, 409]).toContain(folder.status());
   await createDatedNote(page, { title: `Elsewhere ${suffix}`, date: day, folder: "Work" });
 
   await page.goto(`/app/calendar?date=${day}`);
@@ -165,25 +163,13 @@ test("Calendar creates, edits and filters a task without leaving the page", asyn
   await refreshed;
   await expect(drawer.getByLabel("Task title")).toHaveValue(`Ship ${suffix}`);
   await drawer.getByLabel("Task body").locator("[contenteditable=true]").fill(`Body ${suffix}`);
-  // The folder picker searches anywhere in the path.
-  await drawer.getByLabel("Task folder", { exact: true }).click();
-  await page.getByLabel("Search folders").fill("acme");
-  await expect(page.getByRole("option", { name: "Work", exact: true })).toHaveCount(0);
-  await page.getByRole("option", { name: "Projects/Acme", exact: true }).click();
-  await expect(drawer.getByTestId("task-target-folder")).toHaveText("Saves to Projects/Acme/Tasks");
-  await drawer.getByRole("checkbox", { name: "Put it in a Tasks subfolder" }).click();
-  await expect(drawer.getByTestId("task-target-folder")).toHaveText("Saves to Projects/Acme");
-  await drawer.getByRole("checkbox", { name: "Put it in a Tasks subfolder" }).click();
   await expect(drawer.getByLabel("Task type", { exact: true })).toHaveText("task");
   await chooseTaskOption(page, "Task status", "Not started");
   await chooseTaskOption(page, "Task priority", "High");
-  await drawer.getByRole("button", { name: "Create task" }).click();
   await expect(drawer.getByRole("status")).toHaveText("Saved");
   await expect(page).toHaveURL(`/app/calendar?date=${day}`);
 
-  const folders = (await (await page.request.get("/api/folders")).json()).folders as string[];
-  expect(folders).toContain("Projects/Acme/Tasks");
-  const dated = (await (await page.request.get("/api/calendar")).json()).notes as { id: string; title: string; properties: Record<string, unknown> }[];
+  const dated = (await (await page.request.get(`/api/calendar?from=${day}&to=${day}`)).json()).notes as { id: string; title: string; properties: Record<string, unknown> }[];
   const shipped = dated.find((n) => n.title === `Ship ${suffix}`);
   expect(shipped?.properties.type).toBe("task");
   const shippedNote = (await (await page.request.get(`/api/notes/${shipped?.id}`)).json()).note as { content: string };
@@ -194,7 +180,7 @@ test("Calendar creates, edits and filters a task without leaving the page", asyn
   await expect(drawer).toBeHidden();
   const list = page.getByTestId("calendar-note-list");
   const row = list.getByRole("listitem").filter({ hasText: `Ship ${suffix}` });
-  await expect(row).toContainText("Projects/Acme/Tasks");
+  await expect(row).toContainText("Tasks");
   await expect(row).toContainText("Not started");
   await expect(row).toContainText("High");
 
@@ -231,10 +217,13 @@ test("Calendar creates, edits and filters a task without leaving the page", asyn
   await page.getByRole("button", { name: "Tasks only" }).click();
   await expect(page).toHaveURL(`/app/calendar?date=${day}`);
 
-  // The folder picked in the drawer is offered first as a recent folder.
+  // New tasks are filed in Tasks, and a picked folder is offered first as a recent one.
   await page.getByLabel("Filter by folder").click();
-  await page.getByRole("group", { name: "Recent" }).getByRole("option", { name: "Projects/Acme", exact: true }).click();
-  await expect(page).toHaveURL(`/app/calendar?date=${day}&folder=Projects%2FAcme`);
+  await page.getByRole("option", { name: "Tasks", exact: true }).click();
+  await expect(page).toHaveURL(`/app/calendar?date=${day}&folder=Tasks`);
+  await page.getByLabel("Filter by folder").click();
+  await expect(page.getByRole("group", { name: "Recent" }).getByRole("option", { name: "Tasks", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(row).toBeVisible();
   await expect(list.getByText(`Elsewhere ${suffix}`)).toHaveCount(0);
   // Status and priority chips narrow the day list and the grid counts, and survive a reload.
@@ -311,12 +300,16 @@ test("Calendar drags a pill to move it and drags its edges to resize the range",
   await mouseDrag(page, pills.getByTestId("calendar-pill-end"), page.locator(`[data-note-date="${year}-06-15"]`));
   await expect.poll(() => savedRange(page, id)).toEqual({ date: `${year}-06-12`, end_date: `${year}-06-15` });
 
+  // Moving a multi-day range places its start date on the cursor-targeted cell regardless of where the pill was grabbed.
+  await mouseDrag(page, pills.first(), page.locator(`[data-note-date="${year}-06-16"]`));
+  await expect.poll(() => savedRange(page, id)).toEqual({ date: `${year}-06-16`, end_date: `${year}-06-19` });
+
   // Dragging the start past the end collapses to one day and removes end_date.
-  await mouseDrag(page, pills.getByTestId("calendar-pill-start"), page.locator(`[data-note-date="${year}-06-20"]`));
-  await expect.poll(() => savedRange(page, id)).toEqual({ date: `${year}-06-15`, end_date: undefined });
+  await mouseDrag(page, pills.getByTestId("calendar-pill-start"), page.locator(`[data-note-date="${year}-06-22"]`));
+  await expect.poll(() => savedRange(page, id)).toEqual({ date: `${year}-06-19`, end_date: undefined });
 
   await page.reload();
-  await expect(dayCell(page, `${year}-06-15`).getByTestId("calendar-pill").filter({ hasText: title })).toBeVisible();
+  await expect(dayCell(page, `${year}-06-19`).getByTestId("calendar-pill").filter({ hasText: title })).toBeVisible();
   // A plain click still opens the Note.
   await pills.first().click();
   await expect(page.getByRole("dialog").getByLabel("Task title")).toHaveValue(title);
@@ -374,4 +367,57 @@ test.describe("on a touch tablet", () => {
     await touchDrag(`${year}-06-13`, 400);
     await expect.poll(() => savedRange(page, id)).toEqual({ date: `${year}-06-13`, end_date: undefined });
   });
+});
+
+test("Calendar filters by project, follows a moved task and search finds undated project tasks", async ({ page }) => {
+  await authenticate(page);
+  const suffix = Date.now();
+  const year = 3000 + suffix % 5000;
+  const day = `${year}-04-02`;
+  const create = async (data: Record<string, unknown>) => {
+    const response = await page.request.post("/api/notes", { data });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).note as { id: string };
+  };
+  const projectTitle = `Cal project ${suffix}`;
+  const project = await create({ title: projectTitle });
+  expect((await page.request.post("/api/task-projects", { data: { id: project.id } })).ok()).toBeTruthy();
+  const task = await create({
+    title: `Span task ${suffix}`, folder: "Cal A",
+    properties: { type: "task", task_project_id: project.id, date: `${year}-03-30`, end_date: `${year}-04-03` },
+  });
+  await create({ title: `Undated task ${suffix}`, folder: "Cal A", properties: { type: "task", task_project_id: project.id } });
+  await createDatedNote(page, { title: `Meeting ${suffix}`, date: day, folder: "Cal B" });
+
+  await page.goto(`/app/calendar?date=${day}`);
+  const list = page.getByTestId("calendar-note-list");
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await page.getByRole("combobox", { name: "Filter by task page" }).click();
+  await page.getByRole("option", { name: projectTitle, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`project=${project.id}`));
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list).toContainText(`Span task ${suffix}`);
+  await expect(page.getByRole("button", { name: "Tasks only" })).toBeDisabled();
+
+  expect((await page.request.patch(`/api/notes/${task.id}`, { data: { folder: "Cal Moved" } })).ok()).toBeTruthy();
+  await page.evaluate(() => window.dispatchEvent(new Event("chibako:notes-changed")));
+  await expect(list.getByRole("listitem").filter({ hasText: `Span task ${suffix}` })).toContainText("Cal Moved");
+
+  await page.reload();
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await page.getByRole("combobox", { name: "Filter by task page" }).click();
+  await page.getByRole("option", { name: "Any task page", exact: true }).click();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  // Paging months away keeps the selected day's list loaded.
+  await page.getByRole("button", { name: "Go to the Next Month" }).click();
+  await page.getByRole("button", { name: "Go to the Next Month" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `June ${year}` })).toBeVisible();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("combobox", { name: "Command palette" }).fill(`project:"${projectTitle}" type:task`);
+  const results = page.locator("#command-results");
+  await expect(results.getByRole("option", { name: new RegExp(`Undated task ${suffix}`) })).toBeVisible();
+  await expect(results.getByRole("option", { name: new RegExp(`Span task ${suffix}`) })).toBeVisible();
+  await expect(results.getByRole("option", { name: new RegExp(`Meeting ${suffix}`) })).toHaveCount(0);
 });

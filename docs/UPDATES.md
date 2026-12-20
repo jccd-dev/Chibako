@@ -254,10 +254,11 @@ the installer's uninstall command does not manage custom adoption layouts.
 - GHCR packages must be public for installs and updates without registry login.
 - The restored database inherits the vault directory's owner and has mode 600.
   The app entrypoint also fixes vault ownership before starting as `node`.
-- The updater image embeds the Docker CLI from `docker:29.9.2-cli`. Its Compose
-  plugin is built from checksum-pinned v5.6.1 source with Go 1.26.10 and
-  `golang.org/x/net` v0.62.0 and `containerd/v2` v2.4.2 to fix CVE-2026-78661,
-  CVE-2026-78669 and CVE-2026-95839, reported as `v5.6.1-chibako.3`. Replace the rebuild with an official patched binary when available.
+- The updater image embeds the Docker CLI from `docker:29.10.2-cli`. Its Compose
+  plugin is built from checksum-pinned v5.6.1 source with Go 1.26.12,
+  `golang.org/x/net` v0.64.0, `containerd/v2` v2.4.2 and `klauspost/compress`
+  v1.20.2 to fix CVE-2026-97044, CVE-2026-97047, CVE-2026-95839 and
+  CVE-2026-116591, reported as `v5.6.1-chibako.4`. Replace the rebuild with an official patched binary when available.
 - Version numbers skip when a pending run is superseded; they never decrease.
   If an older failed workflow run is retried after a newer release, its release
   is published under its own tag but never becomes `latest`.

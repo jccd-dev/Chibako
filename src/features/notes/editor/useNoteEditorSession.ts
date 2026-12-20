@@ -10,11 +10,30 @@ import type { Note } from "../../../lib/notes";
 import type { EditorDocument } from "./editor-session-controller";
 import { useSavedNotes } from "./SavedNotesProvider";
 
-export interface NoteEditorSessionEffects extends Omit<EditorSessionEffects, "onSwitchBlocked"> {
+export interface NoteEditorSessionEffects extends Omit<EditorSessionEffects, "onSwitchBlocked" | "save"> {
   onOrganized?(): void;
   onOrganizationError?(): void;
   /** A switch was refused. `id` is null when the text belongs to an unsaved draft. */
   onSwitchBlocked?(note: { id: string | null; title: string }): void;
+}
+
+const saveDocument: EditorSessionEffects["save"] = async (current, patch, full) => {
+  const response = await fetch(current ? `/api/notes/${current.id}` : "/api/notes", {
+    method: current ? "PATCH" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(current ? { ...patch, expected_revision: patch.content === undefined ? undefined : current.content_revision } : full),
+    keepalive: true,
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.error || "Save failed");
+  }
+  const { note }: { note: Note } = await response.json();
+  return note;
+};
+
+function latestNote(initial: Note | null, saved: Note | undefined) {
+  return saved && initial && saved.content_revision >= initial.content_revision && saved.updated_at >= initial.updated_at ? saved : initial;
 }
 
 export function useNoteEditorSession(
@@ -29,9 +48,9 @@ export function useNoteEditorSession(
   const savedNotes = useSavedNotes();
   const [controller] = useState(() => {
     const saved = initial ? savedNotes.get(initial.id) : undefined;
-    const latest = saved && initial && saved.updated_at >= initial.updated_at ? saved : initial;
+    const latest = latestNote(initial, saved);
     const session = createEditorSessionController(latest, {
-      save: effects.save,
+      save: saveDocument,
       onSaved: (note, created, switching) => {
         savedNotes.set(note.id, note);
         effects.onSaved(note, created, switching);
@@ -48,7 +67,7 @@ export function useNoteEditorSession(
   });
   useLayoutEffect(() => {
     controller.updateEffects({
-      save: effects.save,
+      save: saveDocument,
       onSaved: (note, created, switching) => {
         savedNotes.set(note.id, note);
         effects.onSaved(note, created, switching);
@@ -81,7 +100,7 @@ export function useNoteEditorSession(
     previousInitialIdRef.current = initialId;
     previousDraftContentRef.current = draftContent;
     const saved = initial ? savedNotes.get(initial.id) : undefined;
-    const latest = saved && initial && saved.updated_at >= initial.updated_at ? saved : initial;
+    const latest = latestNote(initial, saved);
     void controller.replaceDocument(latest, { content: draftContent });
   }, [controller, initial, draftContent, savedNotes]);
 

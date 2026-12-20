@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { requireAuth } from "@/lib/auth";
+import { isProject } from "@/features/tasks/projects";
 import { getNote, listNotes } from "@/lib/notes";
 import { NoteRoute } from "@/features/notes/components/NoteWorkspace";
 import { isNoteDate } from "@/features/calendar/note-dates";
@@ -29,5 +30,5 @@ export default async function NotePage({ params, searchParams }: {
     const home = listNotes().find((n) => n.kind === "index");
     redirect(home ? `/app/note/${home.id}` : "/app");
   }
-  return <NoteRoute initial={note} initialView={initialView} />;
+  return <NoteRoute initial={note} taskPage={isProject(id)} initialView={initialView} />;
 }

@@ -58,6 +58,13 @@ const PRESS =
   "transition-[transform,background-color,color,border-color] duration-150 ease-out active:scale-[0.95] motion-reduce:transition-none";
 
 export const NEW_TASK_EVENT = "chibako:new-task";
+export const RESET_TASKS_EVENT = "chibako:reset-tasks";
+
+/** `onNavigate` for links to Tasks. Next reuses the page for an address it already rendered, so an open All tasks
+ * view resets its own filters and cancels the navigation; from anywhere else the link navigates as usual. */
+export function resetOpenTasks(event: { preventDefault: () => void }) {
+  if (!window.dispatchEvent(new Event(RESET_TASKS_EVENT, { cancelable: true }))) event.preventDefault();
+}
 
 export function MobileNav({
   onOpenFiles,
@@ -69,11 +76,12 @@ export function MobileNav({
   const router = useRouter();
   const { theme, toggle } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [linksOpen, setLinksOpen] = useState(false);
+  const [linksOpen, setLinksOpen] = useState<boolean | null>(false);
 
   const onFinance = pathname === "/app/finance";
-  const onNotes = pathname === "/app/note" || pathname.startsWith("/app/note/");
-  const onTasks = pathname === "/app/tasks";
+  const database = pathname.startsWith("/app/note/") && linksOpen === null;
+  const onNotes = !database && (pathname === "/app/note" || pathname.startsWith("/app/note/"));
+  const onTasks = pathname === "/app/tasks" || database;
   const onCalendar = pathname === "/app/calendar";
   const financeTabParam = searchParams.get("tab");
   const financeTab: FinanceTab = isFinanceTab(financeTabParam) ? financeTabParam : "overview";
@@ -87,7 +95,7 @@ export function MobileNav({
   }
 
   useEffect(() => {
-    const onLinksState = (e: Event) => setLinksOpen(Boolean((e as CustomEvent).detail));
+    const onLinksState = (e: Event) => setLinksOpen((e as CustomEvent<boolean | null>).detail);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMenuOpen(false);
     };
@@ -122,7 +130,7 @@ export function MobileNav({
       { id: "home", label: "Home", Icon: IconHome, href: "/app", active: false },
       { id: "files", label: "Files", Icon: IconFile, active: true, onClick: onOpenFiles },
       { id: "search", label: "Search notes", Icon: IconSearch, onClick: openCommandPalette },
-      { id: "details", label: "Note details", Icon: IconListDetails, active: linksOpen, onClick: () => window.dispatchEvent(new Event("chibako:toggle-links")) },
+      { id: "details", label: "Note details", Icon: IconListDetails, active: Boolean(linksOpen), onClick: () => window.dispatchEvent(new Event("chibako:toggle-links")) },
       { id: "all", label: "All navigation", Icon: IconLayoutGrid, active: menuOpen, isMenu: true },
     ];
     ctaLabel = "New note";
@@ -250,6 +258,7 @@ export function MobileNav({
                 <Link
                   key={id}
                   href={href}
+                  onNavigate={href === "/app/tasks" ? resetOpenTasks : undefined}
                   aria-current={active ? "page" : undefined}
                   className={cls}
                   onClick={() => setMenuOpen(false)}
@@ -309,6 +318,7 @@ export function MobileNav({
                 <Link
                   key={id}
                   href={href}
+                  onNavigate={href === "/app/tasks" ? resetOpenTasks : undefined}
                   scroll={scroll}
                   aria-label={label}
                   title={label}

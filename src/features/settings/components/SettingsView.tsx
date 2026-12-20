@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useAppearance } from "@/components/providers/AppearanceProvider";
+import { PropertyIcon } from "@/components/PropertyIcon";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { IconCheck, IconKey, IconPlus, IconTrash, IconX } from "@/components/icons";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -381,30 +382,31 @@ export function SettingsView() {
             {propDefs.length === 0 ? (
               <p className="text-sm text-muted-foreground">No properties defined yet.</p>
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="divide-y divide-border border-y border-border">
                 {propDefs.map((def, i) => (
-                  <li key={i} className="flex items-end gap-2 rounded-lg bg-card p-3 ring-1 ring-foreground/10">
-                    <Field className="w-44">
-                      <FieldLabel>Name</FieldLabel>
-                      <Input value={def.name} onChange={(e) => updatePropDef(i, { name: e.target.value })} aria-label="Property name" maxLength={64} />
+                  <li key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(6rem,8rem)_auto] items-end gap-2 py-3">
+                    <Field className="min-w-0">
+                      <FieldLabel htmlFor={`definition-name-${i}`} className="text-muted-foreground"><PropertyIcon type={def.type} /> Name</FieldLabel>
+                      <Input id={`definition-name-${i}`} value={def.name} onChange={(e) => updatePropDef(i, { name: e.target.value })} aria-label="Property name" maxLength={64} />
                     </Field>
-                    <Field className="w-36">
-                      <FieldLabel>Type</FieldLabel>
+                    <Field className="min-w-0">
+                      <FieldLabel htmlFor={`definition-type-${i}`} className="text-muted-foreground">Type</FieldLabel>
                       <Select
                         items={Object.fromEntries(PROPERTY_TYPES.map((t) => [t, t]))}
                         value={def.type}
                         onValueChange={(v) => { if (v !== null) updatePropDef(i, { type: v as PropertyType }); }}
                       >
-                        <SelectTrigger aria-label={`Type of ${def.name}`}><SelectValue /></SelectTrigger>
+                        <SelectTrigger id={`definition-type-${i}`} className="w-full" aria-label={`Type of ${def.name}`}><SelectValue /></SelectTrigger>
                         <SelectContent>
                           {PROPERTY_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </Field>
                     {def.type === "select" && (
-                      <Field className="min-w-0 flex-1">
-                        <FieldLabel>Allowed values</FieldLabel>
+                      <Field className="col-span-full min-w-0">
+                        <FieldLabel htmlFor={`definition-options-${i}`} className="text-muted-foreground">Allowed values</FieldLabel>
                         <Input
+                          id={`definition-options-${i}`}
                           value={def.optionsText ?? (def.options ?? []).join(", ")}
                           placeholder="comma, separated, values"
                           onChange={(e) => updatePropDef(i, { optionsText: e.target.value, options: parseOptions(e.target.value) })}
@@ -412,7 +414,7 @@ export function SettingsView() {
                         />
                       </Field>
                     )}
-                    <Button variant="ghost" size="icon" aria-label={`Remove ${def.name}`} className="mb-0.5" onClick={() => setPropDefs((defs) => defs.filter((_, j) => j !== i))}>
+                    <Button variant="ghost" size="icon" aria-label={`Remove ${def.name}`} className="col-start-3 row-start-1 text-muted-foreground hover:text-destructive" onClick={() => setPropDefs((defs) => defs.filter((_, j) => j !== i))}>
                       <IconTrash size={14} />
                     </Button>
                   </li>

@@ -5,7 +5,7 @@ import { noteSaveRefreshChanges } from "../src/features/notes/note-save-refresh"
 
 const note: Note = {
   id: "a", title: "A", folder: "", kind: "note", content: "[[B]] first body",
-  properties: {}, created_at: 1, updated_at: 1, deleted_at: null, is_pinned: 0,
+  content_revision: 1, properties: {}, created_at: 1, updated_at: 1, deleted_at: null, is_pinned: 0,
 };
 
 test("plain text saves skip tree and panel requests but invalidate other notes' snippets", () => {

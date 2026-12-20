@@ -38,7 +38,7 @@ export function moveFolder(from: string, to: string): string {
     // Include Trash so restoring a Note keeps it in the renamed folder.
     const rows = db.prepare("SELECT id, title, folder FROM notes").all() as ReferenceNote[];
     const changed = relocateNotes(rows, inside, destination);
-    for (const [oldPath] of moved) db.prepare("DELETE FROM folders WHERE path = ?").run(oldPath);
+    for (const [oldPath, nextPath] of moved) db.prepare("UPDATE folders SET path = ? WHERE path = ?").run(nextPath, oldPath);
     for (const [, nextPath] of moved) ensureFolder(nextPath);
     rewriteWikilinkReferences(before, changed);
     return to;
@@ -64,11 +64,19 @@ export function deleteFolder(from: string): string {
     // Include Trash so restoring a Note keeps it in the promoted folder.
     const rows = db.prepare("SELECT id, title, folder FROM notes").all() as ReferenceNote[];
     const changed = relocateNotes(rows, inside, destination);
+    const used = new Set(rows.filter(item => inside(item.folder)).map(item => destination(item.folder)));
+    const prefix = from + "/";
+    const nested = db.prepare("SELECT folder,config,revision FROM folder_collections WHERE substr(folder,1,length(?))=?")
+      .all(prefix,prefix) as {folder:string;config:string;revision:number}[];
+    const settings = nested.map(row => {
+      const folder = destination(row.folder);
+      if (paths.includes(folder) && !inside(folder)) throw new NoteInputError("A collection would merge with another folder.", 409);
+      used.add(folder);
+      return {...row, folder};
+    });
     for (const oldPath of removed) db.prepare("DELETE FROM folders WHERE path = ?").run(oldPath);
-    // Recreate only folders that received Notes; empty subfolders are removed.
-    const used = new Set<string>();
-    for (const note of rows.filter((item) => inside(item.folder))) used.add(destination(note.folder));
     for (const path of used) if (path) ensureFolder(path);
+    for (const row of settings) db.prepare("INSERT INTO folder_collections(folder,config,revision) VALUES (@folder,@config,@revision)").run(row);
     rewriteWikilinkReferences(before, changed);
     return parent;
   })();
