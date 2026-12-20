@@ -198,6 +198,7 @@ const memorySaveOutputSchema = z.object({
   note_id: z.string().nullable(),
   created_at: z.number(),
   saved: z.literal(true),
+  similar_notes: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
 });
 
 function propFilters(args: { prop_key?: string; prop_value?: string }): PropertyFilter[] {
