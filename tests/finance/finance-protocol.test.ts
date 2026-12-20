@@ -82,9 +82,18 @@ test("REST and request-scoped remote MCP share results, retries, edits, and attr
   assert.equal(getDb().prepare<[string], { count: number }>("SELECT COUNT(*) AS count FROM finance_audit WHERE actor_id = ?").get(`api-key:${principal.id}`)?.count, 2);
   const manager = createApiKey("Manage only", ["finance:manage"]);
   const reader = createApiKey("Read only", ["finance:read"]);
-  for (const [key, expected] of [[manager.key, ["create_finance_account", "update_finance_account", "create_finance_classification", "update_finance_classification", "set_finance_budget", "create_finance_schedule", "update_finance_schedule", "pause_finance_schedule", "resume_finance_schedule", "create_finance_goal", "update_finance_goal", "delete_finance_goal", "create_finance_obligation", "update_finance_obligation", "close_finance_obligation", "delete_finance_obligation"]], [reader.key, ["get_finance_account", "get_finance_account_interest", "get_finance_summary", "get_finance_overview", "get_finance_attention", "list_finance_accounts", "list_finance_activity", "get_finance_transaction", "get_finance_activity_totals", "list_finance_classifications", "get_finance_report", "get_finance_budget", "list_finance_plans", "get_finance_plan", "list_finance_schedules", "get_finance_schedule", "list_finance_goals", "get_finance_goal", "list_finance_goal_accounts", "list_finance_obligations", "get_finance_obligation", "get_finance_obligation_history"]]] as const) {
+  for (const [key, expected] of [[manager.key, ["create_finance_account", "update_finance_account", "create_finance_classification", "update_finance_classification", "set_finance_budget", "create_finance_schedule", "update_finance_schedule", "pause_finance_schedule", "resume_finance_schedule", "create_finance_goal", "update_finance_goal", "delete_finance_goal", "create_finance_obligation", "update_finance_obligation", "close_finance_obligation", "delete_finance_obligation"]], [reader.key, ["get_finance_account", "get_finance_account_interest", "get_finance_credit_cycles", "get_finance_summary", "get_finance_overview", "get_finance_attention", "list_finance_accounts", "list_finance_activity", "get_finance_transaction", "get_finance_activity_totals", "list_finance_classifications", "get_finance_report", "get_finance_budget", "list_finance_plans", "get_finance_plan", "list_finance_schedules", "get_finance_schedule", "list_finance_goals", "get_finance_goal", "list_finance_goal_accounts", "list_finance_obligations", "get_finance_obligation", "get_finance_obligation_history"]]] as const) {
     const catalog = await rpc(key, "tools/list");
     assert.deepEqual(catalog.result.tools.map((tool: { name: string }) => tool.name).filter((name: string) => name.includes("finance")).sort(), [...expected].sort());
+  }
+  const writerOnly = createApiKey("Write only cycles", ["finance:write"]);
+  const writerTools = (await rpc(writerOnly.key, "tools/list")).result.tools;
+  assert.ok(!writerTools.some((tool: { name: string }) => tool.name === "get_finance_credit_cycles"));
+  const readerTools = (await rpc(reader.key, "tools/list")).result.tools;
+  for (const name of ["get_finance_account_interest", "get_finance_credit_cycles"]) {
+    assert.deepEqual(readerTools.find((tool: { name: string }) => tool.name === name)?.annotations, {
+      readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
+    });
   }
   for (const scopes of [["finance:manage", "finance:write"], ["finance:manage", "finance:write", "finance:read"]]) {
     const { key } = createApiKey("Goal money access", scopes);

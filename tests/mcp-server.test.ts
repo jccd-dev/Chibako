@@ -282,3 +282,160 @@ test("legacy Inbox status groups agree with completed filters and task details",
     await server.close();
   }
 });
+
+test("update_note enforces expected_revision and returns revision conflicts without overwriting", async () => {
+  const rw = await connect(["notes:read", "notes:write"], "remote");
+  const created = await rw.client.callTool({ name: "create_note", arguments: { title: "Optimistic", content: "v1" } });
+  const id = (created.structuredContent as { id: string }).id;
+  const read = await rw.client.callTool({ name: "read_note", arguments: { id } });
+  const rev1 = (read.structuredContent as { revision: string }).revision;
+  assert.match(rev1, /^[a-f0-9]{64}$/);
+
+  const stale = await rw.client.callTool({
+    name: "update_note",
+    arguments: { id, content: "v2-stale", expected_revision: "0".repeat(64) },
+  });
+  assert.equal(stale.isError, true);
+  assert.match((stale.content as Array<{ text: string }>)[0].text, /revision_conflict/);
+  const unchanged = await rw.client.callTool({ name: "read_note", arguments: { id } });
+  assert.equal((unchanged.structuredContent as { content: string }).content, "v1");
+
+  const updated = await rw.client.callTool({
+    name: "update_note",
+    arguments: { id, content: "v2", expected_revision: rev1 },
+  });
+  assert.equal(updated.isError, undefined);
+  const rev2 = (updated.structuredContent as { revision: string }).revision;
+  assert.match(rev2, /^[a-f0-9]{64}$/);
+  assert.notEqual(rev2, rev1);
+
+  const retryStale = await rw.client.callTool({
+    name: "update_note",
+    arguments: { id, content: "v3-stale", expected_revision: rev1 },
+  });
+  assert.equal(retryStale.isError, true);
+  assert.match((retryStale.content as Array<{ text: string }>)[0].text, /revision_conflict/);
+  await rw.client.close();
+  await rw.server.close();
+});
+
+test("list_notes is compact by default and search_notes paginates with clean snippets", async () => {
+  createNote({ title: "Compact A", folder: "Compact", content: "lantern alpha", properties: { status: "active" } });
+  createNote({ title: "Compact B", folder: "Compact", content: "lantern beta", properties: { status: "draft" } });
+  createNote({ title: "Compact C", folder: "Compact", content: "lantern gamma" });
+  const reader = await connect(["notes:read", "search:read"], "remote");
+
+  const compact = await reader.client.callTool({ name: "list_notes", arguments: { folder: "Compact" } });
+  const compactNotes = (compact.structuredContent as { notes: Array<Record<string, unknown>> }).notes;
+  assert.deepEqual(Object.keys(compactNotes[0]).sort(), ["folder", "id", "kind", "title"]);
+
+  const withProps = await reader.client.callTool({ name: "list_notes", arguments: { folder: "Compact", include_properties: true } });
+  const propNotes = (withProps.structuredContent as { notes: Array<{ title: string; properties?: Record<string, unknown> }> }).notes;
+  assert.deepEqual(propNotes.find((n) => n.title === "Compact A")?.properties, { status: "active" });
+
+  const page1 = await reader.client.callTool({ name: "search_notes", arguments: { query: "lantern", limit: 2, offset: 0 } });
+  const p1 = page1.structuredContent as { count: number; total: number; has_more: boolean; results: Array<{ snippet: string }> };
+  assert.equal(p1.count, 2);
+  assert.equal(p1.total, 3);
+  assert.equal(p1.has_more, true);
+  assert.ok(p1.results.every((r) => !r.snippet.includes("<mark>") && !r.snippet.includes("</mark>")));
+
+  const page2 = await reader.client.callTool({ name: "search_notes", arguments: { query: "lantern", limit: 2, offset: 2 } });
+  const p2 = page2.structuredContent as { count: number; total: number; has_more: boolean; results: Array<{ snippet: string }> };
+  assert.equal(p2.count, 1);
+  assert.equal(p2.total, 3);
+  assert.equal(p2.has_more, false);
+  await reader.client.close();
+  await reader.server.close();
+});
+
+test("instructions, resources, prompts, and annotations reflect caller scopes", async () => {
+  const [ctMem, stMem] = InMemoryTransport.createLinkedPair();
+  const memServer = createMcpServer({
+    scopes: ["memory:write", "notes:read"],
+    exposure: "remote",
+    memoryPrincipal: { id: "mem-key", scopes: ["memory:write", "notes:read"] },
+  });
+  const memClient = new Client({ name: "mem-test", version: "1" });
+  await memServer.connect(stMem);
+  await memClient.connect(ctMem);
+  const memInstructions = memClient.getInstructions() ?? "";
+  assert.match(memInstructions, /memory/i);
+  assert.doesNotMatch(memInstructions, /finance/i);
+  assert.doesNotMatch(memInstructions, /get_knowledge_schema/);
+  const memSessionTool = (await memClient.listTools()).tools.find((tool) => tool.name === "memory_session");
+  assert.equal(memSessionTool?.annotations?.destructiveHint, false);
+  assert.equal(memSessionTool?.annotations?.idempotentHint, true);
+  const memResources = (await memClient.listResources()).resources.map((r) => r.uri);
+  assert.ok(memResources.includes("chibako://properties"));
+  assert.ok(memResources.includes("chibako://stats"));
+  assert.ok(!memResources.includes("chibako://schema"));
+  await memClient.close();
+  await memServer.close();
+
+  const schemaReader = await connect(["schema:read"], "remote");
+  const schemaResources = (await schemaReader.client.listResources()).resources.map((r) => r.uri);
+  assert.ok(schemaResources.includes("chibako://schema"));
+  assert.ok(schemaResources.includes("chibako://properties"));
+  assert.ok(!schemaResources.includes("chibako://stats"));
+  const schemaContent = await schemaReader.client.readResource({ uri: "chibako://schema" });
+  assert.ok((schemaContent.contents[0] as { text: string }).text.length > 0);
+  await schemaReader.client.close();
+  await schemaReader.server.close();
+
+  const researcher = await connect(["notes:read", "search:read"], "remote");
+  const prompts = (await researcher.client.listPrompts()).prompts.map((p) => p.name);
+  assert.ok(prompts.includes("vault-research"));
+  assert.ok(!prompts.includes("note-compile"));
+  const researchPrompt = await researcher.client.getPrompt({ name: "vault-research", arguments: { topic: "wikilinks" } });
+  assert.match((researchPrompt.messages[0].content as { text: string }).text, /wikilinks/);
+  await researcher.client.close();
+  await researcher.server.close();
+
+  const writer = await connect(["notes:read", "notes:write"], "remote");
+  const writerTools = (await writer.client.listTools()).tools;
+  assert.equal(writerTools.find((t) => t.name === "memory_save")?.annotations?.idempotentHint, true);
+  const writerPrompts = (await writer.client.listPrompts()).prompts.map((p) => p.name);
+  assert.ok(writerPrompts.includes("note-compile"));
+  await writer.client.close();
+  await writer.server.close();
+
+  const [ctFin, stFin] = InMemoryTransport.createLinkedPair();
+  const financeServer = createMcpServer({
+    scopes: ["finance:read"],
+    exposure: "remote",
+    financeActor: { kind: "api-key", id: "fin-key", scopes: ["finance:read"] },
+  });
+  const financeReader = new Client({ name: "fin-test", version: "1" });
+  await financeServer.connect(stFin);
+  await financeReader.connect(ctFin);
+  const financeInstructions = financeReader.getInstructions() ?? "";
+  assert.match(financeInstructions, /finance/i);
+  assert.doesNotMatch(financeInstructions, /get_knowledge_schema|recall/);
+  assert.equal(financeReader.getServerCapabilities()?.resources, undefined);
+  await assert.rejects(financeReader.listResources(), /Method not found/);
+  await financeReader.close();
+  await financeServer.close();
+});
+
+test("core tools expose outputSchema and validate structuredContent", async () => {
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  const server = createMcpServer({
+    scopes: ["notes:read", "notes:write", "search:read", "memory:write"],
+    exposure: "remote",
+    memoryPrincipal: { id: "out-key", scopes: ["notes:read", "notes:write", "search:read", "memory:write"] },
+  });
+  const client = new Client({ name: "out-test", version: "1" });
+  await server.connect(st);
+  await client.connect(ct);
+  const tools = (await client.listTools()).tools;
+  for (const name of ["list_notes", "search_notes", "recall", "read_note", "create_note", "update_note", "get_stats", "memory_status", "memory_write", "memory_save"]) {
+    assert.ok(tools.find((t) => t.name === name)?.outputSchema, `${name} should expose outputSchema`);
+  }
+  assert.equal((await client.callTool({ name: "get_stats", arguments: {} })).isError, undefined);
+  assert.equal((await client.callTool({ name: "memory_status", arguments: {} })).isError, undefined);
+  assert.equal((await client.callTool({ name: "recall", arguments: { query: "lantern" } })).isError, undefined);
+  assert.equal((await client.callTool({ name: "memory_save", arguments: { content: "outputSchema check fact" } })).isError, undefined);
+  await client.close();
+  await server.close();
+});
