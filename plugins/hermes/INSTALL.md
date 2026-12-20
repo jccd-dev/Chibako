@@ -26,8 +26,8 @@ application, database bindings, tsx and node_modules are not required on the cli
 | Codex | `codex plugin marketplace add jccd-dev/Chibako`, then `codex plugin add chibako@chibako-plugins` or install Chibako through `/plugins`. Review native hook trust through `/hooks`. A compatible Codex CLI on PATH is required for setup's isolated TOML validation. |
 | Claude Code | `/plugin marketplace add jccd-dev/Chibako`, then `/plugin install chibako@chibako-plugins`. Review hook consent in the selected Code environment. |
 | Hermes | `hermes plugins install jccd-dev/Chibako/plugins/hermes`, then enable/review its declared hooks through that profile's normal consent. Do not install the older shell-hook examples alongside it. Actual gateway version support must be confirmed before activation. |
-| Antigravity | Copy `plugins/antigravity` (or the extracted archive) to `<customization-root>/plugins/chibako` (for example `~/.gemini/config/plugins/chibako` or `.agents/plugins/chibako`), or register it in `plugins.json`. Native Antigravity plugins load root `hooks.json` directly. |
-| Gemini CLI | `gemini extensions install /path/to/plugins/gemini` (from a checkout or extracted release archive). Review extension hook consent when prompted. |
+| Antigravity | `git clone --branch plugin-antigravity --depth 1 https://github.com/jccd-dev/Chibako ~/.gemini/config/plugins/chibako` (or install into `.agents/plugins/chibako` / register in `plugins.json`). Native Antigravity plugins load root `hooks.json` directly. |
+| Gemini CLI | `gemini extensions install https://github.com/jccd-dev/Chibako --ref plugin-gemini`. Review extension hook consent when prompted. |
 
 To update after a new release:
 
@@ -36,8 +36,8 @@ To update after a new release:
 | Codex | `codex plugin marketplace upgrade`, then `codex plugin add chibako@chibako-plugins` |
 | Claude Code | `claude plugin marketplace update chibako-plugins`, then `claude plugin update chibako@chibako-plugins`; restart Claude Code |
 | Hermes | Re-run `hermes plugins install jccd-dev/Chibako/plugins/hermes` |
-| Antigravity | Replace `<customization-root>/plugins/chibako` with the new `plugins/antigravity` directory or archive |
-| Gemini CLI | Re-run `gemini extensions install /path/to/plugins/gemini` |
+| Antigravity | `git -C ~/.gemini/config/plugins/chibako pull --ff-only` |
+| Gemini CLI | `gemini extensions update chibako` |
 
 Updates keep your private profile and key; setup does not need to be re-run.
 
