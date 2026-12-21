@@ -1,3 +1,4 @@
+import { globePoints, project } from "../src/features/graph/globe";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GALAXY_CAPACITY, galaxyLayout } from "../src/lib/graph-layout";
@@ -154,15 +155,31 @@ test("radial orphans sit on the outer ring", () => {
   }
 });
 
-test("a full radial circle overflows into a second, non-overlapping circle", () => {
-  const { nodes, links } = vault(GALAXY_CAPACITY + 60, 30);
-  const layout = radialLayout(nodes, links);
-  assert.equal(layout.galaxies.length, 2);
-  assert(layout.galaxies.every((g) => g.count <= GALAXY_CAPACITY));
-  const [first, second] = layout.galaxies;
-  assert(Math.hypot(first.x - second.x, first.y - second.y) >= first.radius + second.radius);
-  for (const p of layout.placements.values()) {
-    const g = layout.galaxies[p.galaxy];
-    assert(Math.hypot(p.x - g.x, p.y - g.y) <= g.radius);
+test("radial keeps a large vault in one circle", () => {
+  assert.equal(radialLayout([], []).galaxies.length, 0);
+  const { nodes, links } = vault(445, 170);
+  const { galaxies, placements } = radialLayout(nodes, links);
+  assert.equal(galaxies.length, 1);
+  assert.equal(placements.size, nodes.length);
+  const circle = galaxies[0];
+  for (const p of placements.values()) {
+    assert.equal(p.galaxy, 0);
+    assert(Math.hypot(p.x - circle.x, p.y - circle.y) <= circle.radius);
   }
+});
+
+test("globe keeps every note in bounds and lets rear notes rotate to the front", () => {
+  const { nodes, links } = vault(445, 170);
+  const points = globePoints(radialLayout(nodes, links));
+  assert.equal(points.size, nodes.length);
+  let rear = 0;
+  for (const point of points.values()) {
+    const p = project(point, 0, 0);
+    assert.ok(Math.hypot(p.x, p.y) <= 1);
+    if (p.depth < 0) {
+      rear++;
+      assert.ok(project(point, Math.PI, 0).depth > 0);
+    }
+  }
+  assert.ok(rear > 0);
 });

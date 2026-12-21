@@ -355,3 +355,43 @@ test("a rename response cannot advance the revision of a draft typed during the 
   assert.equal(controller.getSnapshot().content, "typed during rename");
   assert.equal(controller.getSnapshot().title, "Renamed");
 });
+
+test("content save adopts server-rewritten content when idle and guards revision when local edits arrive mid-flight", async () => {
+  const original = note("task", { folder: "Tasks", content: "See [[Tasks/T]]", content_revision: 1 });
+  const controller = createEditorSessionController(original, {
+    save: async () => note("task", {
+      folder: "Projects/A/Tasks",
+      content: "See [[Projects/A/Tasks/T]]",
+      content_revision: 2,
+    }),
+    onSaved: () => {},
+    onError: () => {},
+  });
+  controller.patch({ content: "See [[Tasks/T]]\nupdated" });
+  await controller.persist();
+  assert.equal(controller.getSnapshot().folder, "Projects/A/Tasks");
+  assert.equal(controller.getSnapshot().content, "See [[Projects/A/Tasks/T]]");
+  assert.equal(controller.getSnapshot().note?.content_revision, 2);
+
+  const first = deferred<Note>();
+  const guarded = createEditorSessionController(original, {
+    save: async (current, patch) => {
+      if (patch.content === "See [[Tasks/T]]\nrelocate") return first.promise;
+      assert.equal(current?.content_revision, 1);
+      throw new Error("changed elsewhere");
+    },
+    onSaved: () => {},
+    onError: () => {},
+  });
+  guarded.patch({ content: "See [[Tasks/T]]\nrelocate" });
+  const saving = guarded.persist();
+  guarded.patch({ content: "See [[Tasks/T]]\nrelocate and more" });
+  first.resolve(note("task", {
+    folder: "Projects/A/Tasks",
+    content: "See [[Projects/A/Tasks/T]]\nrelocate",
+    content_revision: 2,
+  }));
+  await assert.rejects(saving, /changed elsewhere/);
+  assert.equal(guarded.getSnapshot().folder, "Projects/A/Tasks");
+  assert.equal(guarded.getSnapshot().content, "See [[Tasks/T]]\nrelocate and more");
+});

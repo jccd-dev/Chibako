@@ -57,7 +57,7 @@ import { getActivityNoteLinks, setActivityNoteLinks, getFinanceNoteChoices } fro
 import { getActivityNoteLinksSchema, setActivityNoteLinksSchema, financeNoteChoicesSchema } from "../features/finance/note-link-types";
 import { createPlan, getPlan, listPlans, updatePlan, cancelPlan, postPlan, matchPlan } from "../features/finance/planning";
 import { createSchedule, getSchedule, listSchedules, updateSchedule, pauseSchedule, resumeSchedule, catchUpPlans, skipPlans } from "../features/finance/recurrence";
-import { createScheduleSchema, getScheduleSchema, listSchedulesSchema, updateScheduleSchema, scheduleActionSchema, catchUpPlansSchema, skipPlansSchema } from "../features/finance/recurrence-types";
+import { createScheduleSchema, getScheduleSchema, listSchedulesSchema, updateScheduleSchema, pauseScheduleSchema, resumeScheduleSchema, catchUpPlansSchema, skipPlansSchema } from "../features/finance/recurrence-types";
 import { createPlanSchema, getPlanSchema, listPlansSchema, updatePlanSchema, planActionSchema, postPlanSchema, matchPlanSchema } from "../features/finance/planning-types";
 import { getBudget, setBudget, getFinanceReport } from "../features/finance/budgets";
 import { getFinanceAttention, getFinanceOverview } from "../features/finance/overview";
@@ -433,7 +433,7 @@ if (authorized(["notes:read"])) {
 
 if (authorized(["notes:write"])) {
   server.registerTool("create_task", {
-    title: "Create task", description: "Create a task in Tasks/ by default. Omit project_id for no task page. Status defaults to the first workflow choice.",
+    title: "Create task", description: "Create a task in its task page's Tasks/ folder by default, or root Tasks/ with no task page (folder overrides). Omit project_id for no task page. Status defaults to the first workflow choice.",
     inputSchema: z.object({ title: label, folder: z.string().max(512).optional(), ...changes, project_id: taskId.nullable().optional() }).strict(), annotations: MUTATING,
   }, (args) => taskResult(() => saveTask(args)));
 
@@ -443,7 +443,7 @@ if (authorized(["notes:write"])) {
   }, (args) => taskResult(() => saveTask(args)));
 
   server.registerTool("move_task", {
-    title: "Move task", description: "Reassign a task by project_id (null for no task page), keeping the note in its current folder. Supply a compatible status and destination fields when needed. Null clears an incompatible field.",
+    title: "Move task", description: "Reassign a task by project_id (null for no task page). Relocates tasks in root Tasks/ or their previous task page's Tasks/ folder to the destination folder, preserving manually filed locations. Supply a compatible status and destination fields when needed. Null clears an incompatible field.",
     inputSchema: z.object({ ...revision, project_id: taskId.nullable(), status: changes.status, fields: changes.fields }).strict(),
     annotations: MUTATING,
   }, (args) => taskResult(() => saveTask(args)));
@@ -1029,12 +1029,12 @@ if (authorized(["notes:read"])) server.registerTool("get_stats", {
       inputSchema: updateScheduleSchema.safeExtend({ id: getAccountSchema.shape.id }), annotations,
     }, ({ id, ...args }) => financeResult("finance:manage", actor => updateSchedule(actor, id, args)));
     server.registerTool("pause_finance_schedule", {
-      title: "Pause recurring schedule", description: "Pause new occurrence generation while keeping existing pending plans. Requires request_id and current version.",
-      inputSchema: scheduleActionSchema.extend({ id: getAccountSchema.shape.id }), annotations,
+      title: "Pause recurring schedule", description: "Pause a recurring schedule, cancelling future un-due pending occurrences (due_date > as_of, default today) while keeping due/overdue pending plans. Requires request_id and current version.",
+      inputSchema: pauseScheduleSchema.extend({ id: getAccountSchema.shape.id }), annotations,
     }, ({ id, ...args }) => financeResult("finance:manage", actor => pauseSchedule(actor, id, args)));
     server.registerTool("resume_finance_schedule", {
-      title: "Resume recurring schedule", description: "Resume a paused schedule from its next anchored future date (automatic schedules also require finance:write). Requires request_id and current version.",
-      inputSchema: scheduleActionSchema.extend({ id: getAccountSchema.shape.id }), annotations,
+      title: "Resume recurring schedule", description: "Resume a paused schedule using resume_date (re-anchoring cadence from that next due date) or resume_after (automatic schedules also require finance:write). Requires request_id and current version.",
+      inputSchema: resumeScheduleSchema.safeExtend({ id: getAccountSchema.shape.id }), annotations,
     }, ({ id, ...args }) => financeResult("finance:manage", actor => resumeSchedule(actor, id, args)));
     server.registerTool("set_finance_budget", {
       title: "Set monthly expense budget", description: "Set a non-negative PHP monthly limit for a top-level expense category (mode: forward|correction; no rollover). Requires request_id and schedule version (0 to create).",

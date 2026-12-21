@@ -38,6 +38,7 @@ test("home summary counts tasks and groups dated Notes around today", () => {
     { status: "", count: 4 },
   ]);
   assert.equal(summary.createdThisWeek, 2);
+  assert.deepEqual(summary.creationDays.map(day => day.count), [1, 0, 0, 0, 0, 0, 1]);
   assert.equal(summary.agent, null);
   assert.equal(summary.recent[0].title, "Undated task");
 });

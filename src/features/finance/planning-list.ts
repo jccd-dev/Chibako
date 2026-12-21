@@ -19,8 +19,8 @@ const selection = `WITH pending AS (
   SELECT 'schedule' AS kind, s.id,
     COALESCE(NULLIF(TRIM(s.text),''), c.name, CASE s.type WHEN 'income' THEN 'Income plan' ELSE 'Expense plan' END) AS title,
     s.type, s.amount_cents, a.name AS account_name, s.handling, s.interval_count, s.interval_unit, s.paused,
-    COALESCE(p.next_due_date, planning_occurrence_date(s.start_date,s.end_date,s.interval_count,s.interval_unit,
-      s.slot_offset,s.max_occurrences,s.total_limit_cents,s.amount_cents,s.next_index)) AS next_due_date,
+    CASE WHEN s.paused=1 THEN NULL ELSE COALESCE(p.next_due_date, planning_occurrence_date(s.start_date,s.end_date,s.interval_count,s.interval_unit,
+      s.slot_offset,s.max_occurrences,s.total_limit_cents,s.amount_cents,s.next_index)) END AS next_due_date,
     COALESCE(p.pending_count,0) AS pending_count, COALESCE(p.overdue_count,0) AS overdue_count,
     COALESCE(p.due_today_count,0) AS due_today_count, COALESCE(p.manual_due_count,0) AS manual_due_count,
     p.first_pending_id, s.automatic_error, NULL AS terminal_status
@@ -65,7 +65,10 @@ export function listPlanning(actor: FinanceActor, input: unknown = {}): Planning
     const args = { as_of: query.as_of, filter: query.filter };
     const { total } = db.prepare(`${selection} SELECT COUNT(*) AS total FROM filtered`).get(args) as { total: number };
     const rows = db.prepare(`${selection} SELECT * FROM filtered
-      ORDER BY next_due_date IS NULL, next_due_date, title, kind, id LIMIT @limit OFFSET @offset`)
+      ORDER BY CASE WHEN paused=0 AND next_due_date IS NOT NULL THEN 0 WHEN paused=1 THEN 1 ELSE 2 END,
+        CASE WHEN paused=0 AND next_due_date IS NOT NULL THEN next_due_date END ASC,
+        CASE WHEN paused=1 THEN overdue_count END DESC,
+        title, kind, id LIMIT @limit OFFSET @offset`)
       .all({ ...args, limit: query.limit, offset: query.offset }) as PlanningRow[];
     return { items: rows.map(({ paused, ...row }) => ({ ...row, paused: !!paused })),
       total, limit: query.limit, offset: query.offset };

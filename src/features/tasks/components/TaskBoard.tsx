@@ -45,6 +45,7 @@ type Step = -1 | 1;
 
 function columnAt(x: number, y: number): BoardDropTarget | null {
   for (const el of document.elementsFromPoint(x, y)) {
+    if (el.closest("[data-board-no-drop]")) return null;
     const section = el.closest<HTMLElement>("[data-board-column-key]");
     if (!section) continue;
     const rawKey = section.dataset.boardColumnKey;
@@ -86,7 +87,12 @@ export function TaskBoard({ context, columns }: { context: WorkspaceContext; col
   /** Card moved by keyboard; it takes focus back when it mounts in its new column. */
   const focusTaskRef = useRef<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const [scrolled, setScrolled] = useState(false);
   const todayIso = useMemo(() => formatLocalIsoDate(new Date()), []);
+
+  useEffect(() => {
+    setScrolled((boardRef.current?.scrollTop ?? 0) > 0);
+  }, [columns, context.refreshKey]);
   const counts = context.counts;
   const reorderableCount = columns.filter((column) => column.column !== undefined).length;
 
@@ -173,6 +179,10 @@ export function TaskBoard({ context, columns }: { context: WorkspaceContext; col
       <p aria-live="polite" className="sr-only">{announcement}</p>
       <div
         ref={boardRef}
+        onScroll={(event) => {
+          const next = event.currentTarget.scrollTop > 0;
+          if (next !== scrolled) setScrolled(next);
+        }}
         className={cn(
           "@container min-h-0 scroll-pt-14 overflow-auto overscroll-x-contain pb-3",
           context.embedded ? "-mx-2.5 flex-1 scroll-px-2.5 px-2.5" : "scroll-px-4 px-4 sm:scroll-px-6 sm:px-6",
@@ -180,10 +190,10 @@ export function TaskBoard({ context, columns }: { context: WorkspaceContext; col
         )}
         data-testid="tasks-board"
       >
-        {/* As tall as the longest column, so a short column's drop area reaches all the way down. */}
-        <div className="flex w-fit min-w-full items-start gap-4 pt-1">
+        {/* Every column stretches to the longest column so sticky headers stay aligned and short drop lanes reach all the way down. */}
+        <div className="flex w-fit min-w-full items-stretch gap-4">
           {context.countsError && (
-            <Button variant="outline" size="sm" className="self-start" onClick={context.retryCounts}>
+            <Button variant="outline" size="sm" className="mt-1 self-start" onClick={context.retryCounts}>
               Retry loading counts
             </Button>
           )}
@@ -197,6 +207,7 @@ export function TaskBoard({ context, columns }: { context: WorkspaceContext; col
                 count={columnCount}
                 context={context}
                 todayIso={todayIso}
+                scrolled={scrolled}
                 draggedTaskId={drag?.item.task.id ?? null}
                 isDropTarget={dropColumn === column}
                 isInvalidHover={Boolean(drag?.target && !drag.target.droppable && column.column === undefined)}
@@ -282,6 +293,7 @@ function Column({
   count,
   context,
   todayIso,
+  scrolled,
   draggedTaskId,
   isDropTarget,
   isInvalidHover,
@@ -298,6 +310,7 @@ function Column({
   count: number | undefined;
   context: WorkspaceContext;
   todayIso: string;
+  scrolled: boolean;
   draggedTaskId: string | null;
   isDropTarget: boolean;
   isInvalidHover: boolean;
@@ -334,42 +347,61 @@ function Column({
   }, [results.tasks, results.loadedRefresh, context.optimisticMoves, column.column]);
 
   return (
-    <div className={cn(
-      "flex w-[min(18.5rem,88cqw)] shrink-0 snap-start flex-col gap-2",
-      draggedTaskId && "self-stretch",
-    )}>
-      <section
-        aria-label={`${column.label} column`}
-        data-board-column-key={column.column ?? "__other__"}
-        data-board-column-label={column.label}
-        data-board-droppable={droppable ? "true" : "false"}
-        data-drop-target={isDropTarget ? "true" : undefined}
-        data-dragging={isColumnDragging ? "true" : undefined}
+    <section
+      aria-label={`${column.label} column`}
+      data-board-column-key={column.column ?? "__other__"}
+      data-board-column-label={column.label}
+      data-board-droppable={droppable ? "true" : "false"}
+      data-drop-target={isDropTarget ? "true" : undefined}
+      data-dragging={isColumnDragging ? "true" : undefined}
+      className={cn(
+        "relative flex w-[min(18.5rem,88cqw)] shrink-0 snap-start flex-col transition-opacity duration-150 motion-reduce:transition-none",
+        isInvalidHover && "opacity-75",
+        isColumnDragging && "rounded-lg opacity-40 ring-1 ring-primary/45",
+      )}
+    >
+      {isDropTarget && (
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute -inset-x-1.5 top-0 -bottom-1.5 z-0 rounded-xl transition-opacity duration-150 motion-reduce:transition-none",
+            PASTEL_TONE_CLASSES[column.tone].columnTint,
+          )}
+        />
+      )}
+      {isDropTarget && (
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute -inset-x-1.5 top-0 -bottom-1.5 z-20 rounded-xl ring-1 ring-inset transition-opacity duration-150 motion-reduce:transition-none",
+            PASTEL_TONE_CLASSES[column.tone].columnRing,
+          )}
+        />
+      )}
+      {insertEdge && (
+        <div
+          aria-hidden="true"
+          data-testid="board-column-drop-indicator"
+          className={cn(
+            "pointer-events-none absolute inset-y-0 z-20 w-1 rounded-full bg-primary",
+            insertEdge === "before" ? "-left-[9px]" : "-right-[9px]",
+          )}
+        />
+      )}
+      <div
+        data-board-column-header-mask="true"
         className={cn(
-          "relative flex flex-col rounded-lg transition-[background-color,box-shadow,opacity] duration-150 motion-reduce:transition-none",
+          "sticky top-0 z-10 -mx-1.5 px-1.5 pt-1.5 pb-2",
           isDropTarget
-            ? cn("ring-1 ring-primary/55", PASTEL_TONE_CLASSES[column.tone].columnTint)
-            : "bg-transparent",
-          isInvalidHover && "opacity-75",
-          isColumnDragging && "opacity-40 ring-1 ring-primary/45",
-          // Keeps a short column in view as a drop target while the board is scrolled down.
-          draggedTaskId && !displayedTasks.some((task) => task.id === draggedTaskId) && "sticky top-px",
+            ? cn("rounded-t-xl", PASTEL_TONE_CLASSES[column.tone].columnTint)
+            : "bg-background",
+          scrolled && !isDropTarget && "after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-linear-to-b after:from-background/90 after:to-transparent",
         )}
       >
-        {insertEdge && (
-          <div
-            aria-hidden="true"
-            data-testid="board-column-drop-indicator"
-            className={cn(
-              "pointer-events-none absolute inset-y-0 w-1 rounded-full bg-primary",
-              insertEdge === "before" ? "-left-[9px]" : "-right-[9px]",
-            )}
-          />
-        )}
         <header
           onPointerDown={reorderable && !context.reorderingColumns ? onStartColumnDrag : undefined}
           className={cn(
-            "sticky top-0 z-10 mb-2 flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--task-tray)] py-1 pr-2",
+            "flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--task-tray)] py-1 pr-2",
             reorderable ? "cursor-grab pl-1.5 select-none [-webkit-touch-callout:none]" : "pl-3",
           )}
         >
@@ -412,58 +444,60 @@ function Column({
             </Button>
           )}
         </header>
-        <div className="flex min-h-16 flex-col gap-2">
-          {results.error ? (
-            <Button variant="outline" size="sm" onClick={results.retry}>Retry</Button>
-          ) : results.loading ? (
-            <div className="flex flex-col gap-2.5" aria-hidden="true">
-              <div className="h-28 animate-pulse rounded-xl bg-[var(--task-surface)]/70" />
-              <div className="h-28 animate-pulse rounded-xl bg-[var(--task-surface)]/50" />
-            </div>
-          ) : displayedTasks.length ? displayedTasks.map((task) => (
-            <Card
-              key={task.id}
-              task={task}
-              context={context}
-              todayIso={todayIso}
-              // The column's group is right at once after a move; the task's own group follows with the next load.
-              done={(column.group ?? task.status_group) === "done"}
-              isDragging={draggedTaskId === task.id}
-              focusTaskRef={focusTaskRef}
-              onStartDrag={onStartDrag}
-              onShift={(step) => onShiftTask(task, step)}
-              isDragClick={isDragClick}
-            />
-          )) : (
-            <div className={cn("rounded-lg border border-dashed border-border px-2 py-5 text-center text-xs text-muted-foreground", isDropTarget && "invisible")}>
-              <p className="font-medium">Nothing here.</p>
-              <p className="mt-0.5">{droppable ? "Drag a task here." : "Tasks with an unlisted status show here."}</p>
-            </div>
-          )}
-          {results.more && <Button variant="outline" size="sm" className="shrink-0" onClick={results.loadMore}>Load more</Button>}
-        </div>
-      </section>
+      </div>
+      <div className="relative z-1 flex min-h-16 flex-col gap-2">
+        {results.error ? (
+          <Button variant="outline" size="sm" onClick={results.retry}>Retry</Button>
+        ) : results.loading ? (
+          <div className="flex flex-col gap-2.5" aria-hidden="true">
+            <div className="h-28 animate-pulse rounded-xl bg-[var(--task-surface)]/70" />
+            <div className="h-28 animate-pulse rounded-xl bg-[var(--task-surface)]/50" />
+          </div>
+        ) : displayedTasks.length ? displayedTasks.map((task) => (
+          <Card
+            key={task.id}
+            task={task}
+            context={context}
+            todayIso={todayIso}
+            // The column's group is right at once after a move; the task's own group follows with the next load.
+            done={(column.group ?? task.status_group) === "done"}
+            isDragging={draggedTaskId === task.id}
+            focusTaskRef={focusTaskRef}
+            onStartDrag={onStartDrag}
+            onShift={(step) => onShiftTask(task, step)}
+            isDragClick={isDragClick}
+          />
+        )) : (
+          <div className={cn("rounded-lg border border-dashed border-border px-2 py-5 text-center text-xs text-muted-foreground", isDropTarget && "invisible")}>
+            <p className="font-medium">Nothing here.</p>
+            <p className="mt-0.5">{droppable ? "Drag a task here." : "Tasks with an unlisted status show here."}</p>
+          </div>
+        )}
+        {results.more && <Button variant="outline" size="sm" className="shrink-0" onClick={results.loadMore}>Load more</Button>}
+      </div>
       {column.createStatus !== undefined && (
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label={`Add task to ${column.label}`}
-          className="h-9 w-full shrink-0 rounded-lg border-dashed bg-transparent shadow-none text-xs text-muted-foreground hover:text-foreground"
-          onClick={() => context.create(column.createStatus)}
-        >
-          <IconPlus data-icon="inline-start" aria-hidden="true" />
-          Add task
-        </Button>
+        <div data-board-no-drop="true" className="relative z-1 pt-2">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Add task to ${column.label}`}
+            className="h-9 w-full shrink-0 rounded-lg border-dashed bg-transparent shadow-none text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => context.create(column.createStatus)}
+          >
+            <IconPlus data-icon="inline-start" aria-hidden="true" />
+            Add task
+          </Button>
+        </div>
       )}
       {draggedTaskId && droppable && (
         <div
           aria-hidden="true"
           data-board-column-key={column.column}
           data-board-droppable="true"
-          className="flex-1"
+          className="relative z-1 flex-1 bg-transparent"
         />
       )}
-    </div>
+    </section>
   );
 }
 

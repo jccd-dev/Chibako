@@ -1,9 +1,7 @@
 import {
-  GALAXY_CAPACITY,
   GOLDEN_ANGLE,
   assembleLayout,
   hash01,
-  partitionGalaxies,
   prepareGraph,
   type CircleLayout,
   type Compare,
@@ -197,15 +195,10 @@ function layoutRadial(members: string[], adj: Map<string, string[]>, compare: Co
 /**
  * Deterministic hub-and-spoke layout: the top note at the center, major hubs on
  * concentric rings, each hub's notes in a small ring burst around it, orphans on
- * the outer ring. Overflow starts another circle beside the first.
+ * the outer ring.
  */
-export function radialLayout(
-  nodes: GraphLayoutNode[],
-  links: GraphLayoutLink[],
-  opts: { capacity?: number } = {}
-): GalaxyLayout {
-  const capacity = Math.max(1, Math.floor(opts.capacity ?? GALAXY_CAPACITY));
+export function radialLayout(nodes: GraphLayoutNode[], links: GraphLayoutLink[]): GalaxyLayout {
   const { adj, degree, compare } = prepareGraph(nodes, links);
-  const groups = partitionGalaxies(nodes.map((n) => n.id), adj, compare, capacity);
-  return assembleLayout(groups.map((members) => layoutRadial(members, adj, compare)), degree);
+  const ids = nodes.map((node) => node.id);
+  return assembleLayout(ids.length ? [layoutRadial(ids, adj, compare)] : [], degree);
 }

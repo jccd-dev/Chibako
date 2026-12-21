@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { applyFrontmatter, parseFrontmatter, serializeFrontmatter } from "@/lib/markdown";
 import type { PropertyDef } from "@/lib/property-types";
 import type { ProjectChoice } from "@/features/tasks/projects";
-import { TASK_KEYS } from "@/features/tasks/workflow";
+import { managedTaskFolder, ROOT_TASK_FOLDER, TASK_KEYS } from "@/features/tasks/workflow";
 import { defaultStatus, MoveTask, TaskFields, type PropsPatch, type TaskDefinitions } from "@/features/tasks/components/TaskFields";
 import type { Note, NoteSummary } from "@/lib/notes";
 import { useNoteEditorSession } from "@/features/notes/editor/useNoteEditorSession";
@@ -21,8 +21,6 @@ import { ActivityOrb, LoadingSkeleton } from "@/components/LoadingStatus";
 interface TaskLookups extends TaskDefinitions {
   notes: NoteSummary[];
 }
-
-const TASK_FOLDER = "Tasks";
 
 const SAVE_LABEL = { saved: "Saved", saving: "Saving…", unsaved: "Unsaved changes", error: "Save failed" } as const;
 
@@ -49,7 +47,11 @@ export function TaskDrawer({ open, noteId, date, projectId = "", status, onOpenC
   const [lookups, setLookups] = useState<TaskLookups | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveFolder, setSaveFolder] = useState<string | null>(null);
   const flushRef = useRef<(() => Promise<boolean>) | null>(null);
+  const targetFolder = saveFolder ?? (lookups
+    ? managedTaskFolder(lookups.projects.find((p) => p.id === projectId))
+    : projectId ? null : ROOT_TASK_FOLDER);
 
   useEffect(() => {
     if (!open) return;
@@ -81,34 +83,42 @@ export function TaskDrawer({ open, noteId, date, projectId = "", status, onOpenC
       <SheetContent side="right" className="w-full! gap-0 sm:w-1/2! sm:max-w-none!">
         <SheetHeader className="gap-0.5 border-b border-border py-3 pr-12 pl-4">
           <SheetTitle>{noteId ? "Task" : "New task"}</SheetTitle>
-          <SheetDescription>{noteId ? "Changes save automatically." : "Saves automatically as a note in the Tasks folder."}</SheetDescription>
+          <SheetDescription>
+            {noteId
+              ? "Changes save automatically."
+              : targetFolder
+                ? `Saves automatically as a note in ${targetFolder}.`
+                : "Saves automatically as a task note."}
+          </SheetDescription>
         </SheetHeader>
         {loadError ? (
           <p className="p-4 text-sm text-destructive" role="alert">{loadError}</p>
         ) : !lookups || (noteId && !note) ? (
           <LoadingSkeleton rows={5} className="flex-1 p-6">Loading task…</LoadingSkeleton>
         ) : (
-          <TaskEditor initial={note} start={{ date, projectId, status }} lookups={lookups} flushRef={flushRef} onTrashed={() => onOpenChange(false)} />
+          <TaskEditor initial={note} start={{ date, projectId, status }} lookups={lookups} flushRef={flushRef} onFolderChange={setSaveFolder} onTrashed={() => onOpenChange(false)} />
         )}
       </SheetContent>
     </Sheet>
   );
 }
 
-function TaskEditor({ initial, start, lookups, flushRef, onTrashed }: {
+function TaskEditor({ initial, start, lookups, flushRef, onFolderChange, onTrashed }: {
   initial: Note | null;
   /** What a new task begins with. */
   start: { date: string; projectId: string; status?: string };
   lookups: TaskLookups;
   flushRef: RefObject<(() => Promise<boolean>) | null>;
+  onFolderChange: (folder: string) => void;
   onTrashed: () => void;
 }) {
   const router = useRouter();
   const [trashing, setTrashing] = useState(false);
   const [draft] = useState(() => {
     if (initial) return undefined;
+    const initialProject = lookups.projects.find((p) => p.id === start.projectId);
     const status = start.status ?? defaultStatus(lookups, start.projectId);
-    return { folder: TASK_FOLDER, content: applyFrontmatter("", {
+    return { folder: managedTaskFolder(initialProject), content: applyFrontmatter("", {
       type: "task", task_project_id: start.projectId || null, date: start.date || null, status: status || null,
     }) };
   });
@@ -116,13 +126,27 @@ function TaskEditor({ initial, start, lookups, flushRef, onTrashed }: {
     onSaved: notifyNotesChanged,
     onError: (error) => toast.error(error instanceof Error ? error.message : "Save failed"),
   }, draft);
-  const { note, title, content, saveState, dirty, patch, persist } = session;
+  const { note, title, folder, content, saveState, dirty, patch, persist } = session;
   const { props, body } = parseFrontmatter(content);
   const project = lookups.projects.find((p) => p.id === props.task_project_id);
   const properties = useNoteProperties(session, { owned: [...TASK_KEYS, ...(project?.fields.map((field) => field.name) ?? [])] });
   // A task started outside a project can pick one from its fields; others move with MoveTask.
   const chooseProject = !initial && !start.projectId;
-  const changeProps = (next: PropsPatch) => patch({ content: applyFrontmatter(content, next) });
+  const changeProps = (next: PropsPatch) => {
+    const nextContent = applyFrontmatter(content, next);
+    if (!note && "task_project_id" in next) {
+      const nextProject = typeof next.task_project_id === "string"
+        ? lookups.projects.find((p) => p.id === next.task_project_id)
+        : null;
+      patch({ content: nextContent, folder: managedTaskFolder(nextProject) });
+      return;
+    }
+    patch({ content: nextContent });
+  };
+
+  useEffect(() => {
+    onFolderChange(folder);
+  }, [folder, onFolderChange]);
 
   useEffect(() => {
     flushRef.current = () => persist().then(() => true, () => false);

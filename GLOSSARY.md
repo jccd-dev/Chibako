@@ -55,7 +55,10 @@ _Avoid_: Schedule, planner
 **Task page**:
 A note that owns a list of tasks with its own statuses and fields, made from a
 folder's **Task page** action. A task belongs to at most one; the rest show under
-"No task page". Code, REST and MCP call it a project (`task_project_id`).
+"No task page". Its managed task folder is the direct `Tasks/` subfolder beside
+the task page (unassigned tasks default to root `Tasks/`), synced two-way with
+assignment changes and deliberate note moves while preserving manually filed
+locations. Code, REST and MCP call it a project (`task_project_id`).
 _Avoid_: Project, Inbox (in the UI)
 
 **Search**:

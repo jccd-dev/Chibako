@@ -1,16 +1,19 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import type { GraphPattern } from "@/features/graph/galaxy-style";
 
-const STORAGE_KEY = "chibako.graph.pattern";
+export type LayoutChoice = "radial" | "globe";
+
+const STORAGE_KEY = "chibako.graph.layout";
+let fallback: LayoutChoice = "globe";
 const listeners = new Set<() => void>();
 
-function read(): GraphPattern {
+function read(): LayoutChoice {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === "radial" ? "radial" : "galaxy";
+    const value = window.localStorage.getItem(STORAGE_KEY);
+    return value === "radial" ? value : "globe";
   } catch {
-    return "galaxy";
+    return fallback;
   }
 }
 
@@ -23,17 +26,13 @@ function subscribe(listener: () => void) {
   };
 }
 
-/**
- * The persisted layout pattern. The server snapshot is always "galaxy", so the
- * stored choice applies after hydration without a markup mismatch.
- */
 export function useGraphPattern() {
-  const pattern = useSyncExternalStore(subscribe, read, () => "galaxy" as const);
-  const setPattern = useCallback((next: GraphPattern) => {
+  const pattern = useSyncExternalStore(subscribe, read, () => "globe" as const);
+  const setPattern = useCallback((next: LayoutChoice) => {
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
-      // Storage can be blocked; the choice then only lasts until reload.
+      fallback = next;
     }
     listeners.forEach((listener) => listener());
   }, []);

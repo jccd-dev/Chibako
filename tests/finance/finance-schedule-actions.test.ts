@@ -32,6 +32,8 @@ test("schedule deletion is authorized, versioned, atomic and retryable while pre
   const input = { request_id: randomUUID(), version: schedule.version };
   assert.throws(() => deleteSchedule({ kind: "api-key", id: "write-only", scopes: ["finance:write"] }, schedule.id, input), { status: 403 });
   assert.throws(() => deleteSchedule(owner, schedule.id, { ...input, version: 999 }), { status: 409 });
+  for (const extra of [{ as_of: "2026-01-01" }, { resume_after: "2026-01-01" }, { resume_date: "2026-01-01" }])
+    assert.throws(() => deleteSchedule(owner, schedule.id, { ...input, ...extra }), { status: 400 });
   assert.equal(listPlans(owner, { schedule_id: schedule.id }).total, 1);
   const deleted = deleteSchedule(owner, schedule.id, input);
   assert.deepEqual(deleteSchedule(owner, schedule.id, input), deleted);

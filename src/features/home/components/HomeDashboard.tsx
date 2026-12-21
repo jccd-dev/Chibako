@@ -1,27 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { IconArrowUp, IconMessageCircle, IconMicrophoneOff, IconX, IconWaveSine } from "@tabler/icons-react";
 import { NoteLink } from "@/components/NoteLink";
-import type { NoteSummary } from "@/lib/notes";
+import type { NoteSummary, SearchResult } from "@/lib/notes";
 import type { FinanceAttentionItem } from "@/features/finance/overview-types";
-import { formatPHP } from "@/features/finance/presentation";
-import { CompactMoney } from "@/features/finance/components/CompactMoney";
-import { dateToNoteDate, noteDateToDate, type DatedNote } from "@/features/calendar/note-dates";
-import { isTask } from "@/features/calendar/task-folder";
-import { DatedNotesCalendar } from "@/features/calendar/components/DatedNotesCalendar";
-import { VaultOrb } from "@/features/home/components/VaultOrb";
-import { VAULT_ORB_STATES, type VaultOrbState } from "@/features/home/vault-orb-shapes";
+import { formatCompactPHP, formatPHP } from "@/features/finance/presentation";
+import { dateToNoteDate, noteDateToDate } from "@/features/calendar/note-dates";
 import { TaskDrawer } from "@/features/calendar/components/TaskDrawer";
-import { isDone, summarizeHome, type HomeContext } from "@/features/home/home-summary";
-import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { IconPlus, IconSearch } from "@/components/icons";
+import { isTask } from "@/features/calendar/task-folder";
+import { isDone, summarizeHome, type HomeContext, type HomeSummary } from "../home-summary";
 import { openCommandPalette } from "@/components/layout/CommandPalette";
 import { useHydrated } from "@/lib/use-hydrated";
-import { cn } from "@/lib/utils";
+import { BrainMap, type Source } from "./BrainMap";
+import styles from "./HomeDashboard.module.css";
 
 export interface HomeFinance {
   netCents: number;
@@ -36,108 +30,50 @@ export interface HomeFinance {
   attentionTotal: number;
 }
 
-const LIST_LIMIT = 5;
-const row = "-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-2 text-left text-sm outline-none transition-[background-color,transform] duration-150 ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.99]";
-const ghostLink = buttonVariants({ variant: "ghost", size: "sm" });
-
-const statusTones = ["bg-brand/40", "bg-brand/70", "bg-brand"];
-const statusTone = (status: string, index: number) =>
-  !status ? "bg-muted-foreground/40" : status.toLowerCase() === "done" ? "bg-success" : statusTones[index % statusTones.length];
-
-const formatDay = (day: string, options: Intl.DateTimeFormatOptions) => noteDateToDate(day).toLocaleDateString("en-US", options);
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-
 function greeting(hour: number) {
   if (hour >= 5 && hour < 12) return "Good morning";
   if (hour >= 12 && hour < 18) return "Good afternoon";
   return "Good evening";
 }
 
-const relativeTime = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
-function timeAgo(seconds: number, now: Date) {
-  const minutes = Math.round((seconds * 1000 - now.getTime()) / 60_000);
-  if (Math.abs(minutes) < 60) return relativeTime.format(minutes, "minute");
-  if (Math.abs(minutes) < 60 * 24) return relativeTime.format(Math.round(minutes / 60), "hour");
-  return relativeTime.format(Math.round(minutes / (60 * 24)), "day");
-}
 
-const urgencyLabel = { overdue: "Overdue", due: "Due today", warning: "Review needed", upcoming: "Upcoming" } as const;
+const questions: Record<Source,string> = {
+  Notes: "Resume my work", Tasks: "Plan my day", Calendar: "What’s on my calendar?",
+  Finance: "Review spending", Memory: "Show recent memories", Graph: "How is my vault connected?",
+};
+type Turn = { question: string; source?: Source; results?: SearchResult[]; error?: boolean };
 
-function Stat({ label, value, href, tone, detail }: { label: string; value: number; href: string; tone?: string; detail?: string }) {
-  return (
-    <Link href={href} className="flex flex-col gap-0.5 bg-card px-4 py-3 text-left outline-none transition-colors duration-150 hover:bg-accent focus-visible:bg-accent">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className={cn("text-xl font-semibold tabular-nums", value > 0 && tone)}>
-        {value}
-        {detail && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{detail}</span>}
-      </span>
-    </Link>
+function NoteActivity({ days }: { days: HomeSummary["creationDays"] }) {
+  const viewer = useRef<HTMLDialogElement>(null);
+  const peak = Math.max(1, ...days.map(day => day.count));
+  const chart = (
+    <svg viewBox="0 0 350 130" role="img" aria-label="Notes created each day for the last seven days">
+      {days.map(({ date, count }, i) => {
+        const height = count / peak * 72;
+        const label = noteDateToDate(date).toLocaleDateString("en-US", { weekday: "short" });
+        return (
+          <g key={date} transform={`translate(${25 + 50 * i},0)`} textAnchor="middle" fontSize="13" fill="currentColor">
+            <rect x="-15" y={99-height} width="30" height={height+2} rx="3" fill="var(--brand)" />
+            <text y={91-height}>{count}</text>
+            <text y="121">{label}</text>
+          </g>
+        );
+      })}
+    </svg>
   );
+  return <>
+    <button className={styles.chart} aria-label="Expand note activity" onClick={() => viewer.current?.showModal()}>{chart}</button>
+    <dialog ref={viewer} className={styles.viewer} aria-label="Note activity" onCancel={event => event.stopPropagation()}>
+      <header>New notes over seven days<button aria-label="Close chart" onClick={() => viewer.current?.close()}><IconX size={18}/></button></header>
+      {chart}
+    </dialog>
+  </>;
 }
 
-function Figure({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-1 break-words text-sm font-semibold tabular-nums">{children}</dd>
-    </div>
-  );
+function noteList(items: { id: string; title: string }[]) {
+  return <ul>{items.map(item => <li key={item.id}><NoteLink noteId={item.id}>{item.title}</NoteLink></li>)}</ul>;
 }
 
-function NoteLinks({ items, empty }: { items: { id: string; title: string; sub: string; meta?: string }[]; empty: string }) {
-  if (!items.length) return <p className="py-2 text-sm text-muted-foreground">{empty}</p>;
-  return (
-    <ul>
-      {items.map((item) => (
-        <li key={item.id}>
-          <NoteLink noteId={item.id} className={row}>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{item.title}</span>
-              <span className="block truncate text-xs text-muted-foreground">{item.sub}</span>
-            </span>
-            {item.meta && <span className="shrink-0 text-xs text-muted-foreground">{item.meta}</span>}
-          </NoteLink>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function DatedRow({ note, today, onOpen, projects }: { note: DatedNote; today: string; onOpen: (id: string) => void; projects: HomeContext["projects"] }) {
-  const task = isTask(note);
-  const done = task && isDone(note, projects);
-  const overdue = task && !done && note.endDate < today;
-  const priority = String(note.properties.priority ?? "");
-  const scheduledToday = note.date <= today && !overdue;
-  return (
-    <li>
-      <button type="button" onClick={() => onOpen(note.id)} className={row}>
-        <span
-          aria-hidden="true"
-          className={cn(
-            "size-2.5 shrink-0 rounded-full border-[1.5px]",
-            !task ? "border-transparent bg-muted-foreground/40"
-              : done ? "border-success bg-success"
-              : overdue ? "border-destructive" : "border-muted-foreground",
-          )}
-        />
-        <span className={cn("min-w-0 flex-1 truncate font-medium", done && "text-muted-foreground line-through")}>
-          {note.title}
-          {done && <span className="sr-only"> (done)</span>}
-        </span>
-        {priority && !done && <Badge variant="outline">{priority}</Badge>}
-        <span className={cn("max-w-[40%] shrink-0 truncate text-xs tabular-nums text-muted-foreground", overdue && "text-destructive")}>
-          {scheduledToday
-            ? note.folder || "Vault root"
-            : overdue ? `Due ${formatDay(note.endDate, { month: "short", day: "numeric" })}`
-            : formatDay(note.date, { weekday: "short", month: "short", day: "numeric" })}
-        </span>
-      </button>
-    </li>
-  );
-}
-
-/** Home: the day at a glance. Dates use the viewer's clock, so day-dependent cards render after hydration. */
 export function HomeDashboard({ notes, vault, finance, context }: {
   notes: NoteSummary[];
   vault: { folders: number; links: number };
@@ -149,8 +85,6 @@ export function HomeDashboard({ notes, vault, finance, context }: {
   const [now, setNow] = useState<Date | null>(null);
   if (hydrated && now === null) setNow(new Date());
   const [drawer, setDrawer] = useState({ open: false, noteId: null as string | null, key: 0 });
-  // Temporary: lets you preview the orb states until real events drive them.
-  const [orbState, setOrbState] = useState<VaultOrbState>("idle");
   const openNote = (noteId: string | null) => setDrawer((d) => ({ open: true, noteId, key: d.key + 1 }));
 
   useEffect(() => {
@@ -167,6 +101,23 @@ export function HomeDashboard({ notes, vault, finance, context }: {
   const today = now ? dateToNoteDate(now) : null;
   const summary = useMemo(() => (today ? summarizeHome(notes, today, context) : null), [notes, today, context]);
 
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [pending, setPending] = useState(false);
+  const thread = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) input.current?.focus({ preventScroll: true });
+  }, [open]);
+  useEffect(() => {
+    const log = thread.current;
+    if (open && log && log.lastElementChild) {
+      log.scrollTop += log.lastElementChild.getBoundingClientRect().top - log.getBoundingClientRect().top - 16;
+    }
+  }, [turns, open, pending]);
+
   if (!summary || !today || !now) {
     return (
       <div className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6">
@@ -175,252 +126,166 @@ export function HomeDashboard({ notes, vault, finance, context }: {
     );
   }
 
-  const agenda = [...summary.overdue, ...summary.today];
-  const doneTasks = summary.tasks - summary.openTasks;
-  const status = summary.overdue.length
-    ? `${plural(summary.overdue.length, "overdue task")} waiting on you`
-    : summary.dueToday ? `${plural(summary.dueToday, "task")} due today` : "Nothing due today";
-  const limitPercent = finance?.monthLimitCents
-    ? Math.min(100, Math.round((finance.monthSpendingCents / finance.monthLimitCents) * 100))
-    : 0;
+  const count = (n: number, noun: string) => `${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
+  const details = {
+    Notes: count(summary.notes, "note"),
+    Tasks: `${summary.dueToday} due today`,
+    Calendar: `${count(summary.today.length, "item")} today`,
+    Memory: summary.agent ? count(summary.memoryCount, "note") : "Off",
+    Finance: finance ? formatCompactPHP(finance.spendableCents) : "Not set up",
+    Graph: count(vault.links, "link"),
+  };
+
+  function close() {
+    setOpen(false);
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  }
+
+  function choose(source: Source, question = questions[source]) {
+    setTurns(previous => [...previous, { question, source }]);
+    setOpen(true);
+  }
+
+  async function submit() {
+    const question = query.trim();
+    if (!question || pending) return;
+    setQuery("");
+    const source = (Object.keys(questions) as Source[]).find(key =>
+      [key, questions[key]].some(label => label.toLowerCase() === question.toLowerCase()));
+    if (source) return choose(source, question);
+    setOpen(true);
+    setPending(true);
+    const turn = { question };
+    setTurns(previous => [...previous, turn]);
+    let result: Turn;
+    try {
+      const response = await fetch("/api/search?q=" + encodeURIComponent(question));
+      if (!response.ok) throw new Error();
+      const data: { results: SearchResult[] } = await response.json();
+      result = { question, results: data.results.slice(0, 6) };
+    } catch {
+      result = { question, error: true };
+    }
+    setTurns(previous => previous.map(item => item === turn ? result : item));
+    setPending(false);
+  }
+
+  const agenda = (items: typeof summary.today) => (
+    <ul>{items.slice(0, 8).map(note => (
+      <li key={note.id}><button onClick={() => openNote(note.id)}>{note.title}</button>
+        <small>{note.endDate < today ? "Overdue" : note.date <= today ? "Today" :
+          noteDateToDate(note.date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</small>
+      </li>
+    ))}</ul>
+  );
+
+  const answer = (turn: Turn): ReactNode => {
+    switch (turn.source) {
+      case "Notes": return <>
+        <p>New this week <strong>{summary.createdThisWeek}</strong></p>
+        <NoteActivity days={summary.creationDays} />
+        {!!summary.quick.length && <><h3>Pinned and bookmarked</h3>{noteList(summary.quick.slice(0, 5))}</>}
+        <h3>Recent notes</h3>{summary.recent.length ? noteList(summary.recent) : <p>No recent notes.</p>}
+        <NoteLink noteId="new">New note</NoteLink>
+      </>;
+      case "Tasks": return <>
+        <p>{count(summary.openTasks, "open task")}, {summary.overdue.length} overdue and {summary.dueToday} due today.</p>
+        {agenda([...summary.overdue, ...summary.today.filter(note => isTask(note) && !isDone(note, context.projects)), ...summary.upcoming.filter(isTask)])}
+        <h3>Tasks by status</h3>
+        {summary.statuses.map(group => <Link key={group.status} className={styles.status}
+          href={group.status ? `/app/tasks?status=${encodeURIComponent(group.status)}` : "/app/tasks"}>
+          {group.status || "No status"} ({group.count})
+          <span style={{width: group.count / summary.tasks * 100 + "%"}} />
+        </Link>)}
+        <Link href="/app/tasks">All tasks</Link>
+      </>;
+      case "Calendar": return <>
+        <h3>Today</h3>{summary.today.length ? agenda(summary.today) : <p>Nothing scheduled today.</p>}
+        <h3>Next six days</h3>{summary.upcoming.length ? agenda(summary.upcoming) : <p>Nothing coming up.</p>}
+        <Link href="/app/calendar">Open calendar</Link>
+      </>;
+      case "Finance": return <>
+        {finance ? <>
+          <p>Net balance <strong>{formatPHP(finance.netCents)}</strong></p>
+          <p>{formatPHP(finance.spendableCents)} available to spend. You owe {formatPHP(finance.debtCents)} and are owed {formatPHP(finance.owedToMeCents)}.</p>
+          <h3>This month</h3>
+          <p>Income {formatPHP(finance.monthIncomeCents)}<br/>Spent {formatPHP(finance.monthSpendingCents)}
+            {finance.monthLimitCents > 0 && <> of {formatPHP(finance.monthLimitCents)} budgeted</>}</p>
+          {finance.attentionTotal > 0 && <><h3>Needs attention ({finance.attentionTotal})</h3>
+            <ul>{finance.attention.map((item,i) => <li key={i}>{item.title}</li>)}</ul></>}
+        </> : <p>Finance data is unavailable. Check your accounts in Finance.</p>}
+        <Link href="/app/finance">Open finance</Link>
+      </>;
+      case "Memory": return <>
+        {summary.agent?.length ? noteList(summary.agent.map(item => item.note)) :
+          <p>{summary.agent ? "No recent memories." : "Automatic memory is off."}</p>}
+        <Link href="/app/agent">Open agent activity</Link>
+      </>;
+      case "Graph": return <>
+        <p>Your vault has {details.Notes} in {count(vault.folders, "folder")} with {details.Graph}.</p>
+        <Link href="/app/graph">Open graph</Link>
+      </>;
+      default:
+        if (turn.error) return "Couldn’t search your notes. Try again.";
+        if (!turn.results) return "Searching notes…";
+        if (!turn.results.length) return "No notes matched. Try a shorter phrase or select a source.";
+        return <><h3>Matching notes</h3>{turn.results.map(note => <p key={note.id}>
+          <NoteLink noteId={note.id}>{note.title}</NoteLink><br/>{note.snippet.replace(/<\/?mark>/g, "")}
+        </p>)}</>;
+    }
+  };
+
+  const composer = (
+    <form className={styles.composer} onSubmit={e => { e.preventDefault(); void submit(); }}>
+      {!open && <IconWaveSine size={22} />}
+      <input ref={input} value={query} onChange={e => setQuery(e.target.value)} aria-label="Search vault or choose a source"
+        placeholder="Search notes or type a source…" />
+      <span title="Voice isn’t connected" role="img" aria-label="Voice unavailable"><IconMicrophoneOff size={18}/></span>
+      <button disabled={pending || !query.trim()} aria-label="Send"><IconArrowUp size={19}/></button>
+    </form>
+  );
 
   return (
-    <div className="mx-auto grid max-w-[1600px] min-w-0 gap-3 px-4 py-4 sm:px-6 md:grid-cols-2 xl:grid-cols-[20rem_minmax(0,1fr)_20rem]">
-      <section aria-label="Today at a glance" className="flex min-w-0 flex-col gap-3 md:col-span-2 xl:col-span-1 xl:col-start-2 xl:row-start-1">
-        <div className="flex flex-1 flex-col items-center justify-center gap-5 py-8 text-center">
-          <VaultOrb state={orbState} className="size-40 sm:size-52 xl:size-60" />
-          <div role="group" aria-label="Preview orb state" className="flex flex-wrap justify-center gap-1">
-            {VAULT_ORB_STATES.map((s) => (
-              <Button key={s} size="xs" variant={s === orbState ? "secondary" : "ghost"} aria-pressed={s === orbState} onClick={() => setOrbState(s)} className="capitalize">
-                {s}
-              </Button>
-            ))}
-          </div>
-          <div>
-            <h1 className="font-heading text-3xl font-semibold tracking-tight">{greeting(now.getHours())}</h1>
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              {formatDay(today, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
-            </p>
-          </div>
-          <Badge variant="outline" className="h-auto gap-2 px-3 py-1 text-sm font-normal">
-            <span aria-hidden="true" className={cn("size-1.5 rounded-full", summary.overdue.length ? "bg-destructive" : "bg-brand")} />
-            {status}
-          </Badge>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button onClick={() => openNote(null)}><IconPlus data-icon="inline-start" />New task</Button>
-            <NoteLink noteId="new" className={buttonVariants({ variant: "outline" })}><IconPlus data-icon="inline-start" />New note</NoteLink>
-            <Button variant="outline" onClick={openCommandPalette}><IconSearch data-icon="inline-start" />Search notes</Button>
+    <section aria-label="Today at a glance" className={styles.home} onKeyDown={e => {
+      if (e.key === "Escape" && !(e.target as HTMLElement).closest("dialog") && open && !drawer.open && !e.defaultPrevented) close();
+    }}>
+      <div className={styles.tools}>
+        <span>{now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</span>
+        <div>
+          <button onClick={() => openNote(null)}>New task</button>
+          <NoteLink noteId="new">New note</NoteLink>
+          <button onClick={openCommandPalette}>Search notes</button>
+          <button ref={trigger} onClick={() => setOpen(true)} aria-label="Conversation"><IconMessageCircle size={19}/></button>
+        </div>
+      </div>
+      <div className={styles.scene}>
+        <h1>{greeting(now.getHours())}</h1>
+        <p>{summary.overdue.length ? count(summary.overdue.length,"overdue task")+" waiting on you" : "No overdue tasks"} · {details.Tasks}</p>
+        <BrainMap active={open ? turns.at(-1)?.source : undefined} searching={pending} details={details} onSelect={choose}/>
+        <div className={styles.bottom}>
+          {open ? <button onClick={close}>Return to orb</button> : composer}
+          <div className={styles.suggestions}>
+            {(["Tasks","Notes","Finance"] as const).map(key =>
+              <button key={key} onClick={() => choose(key)}>{questions[key]}</button>)}
           </div>
         </div>
-        <Card size="sm" className="py-0">
-          <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-4">
-            <Stat label="Due today" value={summary.dueToday} href={`/app/calendar?date=${today}&tasks=1`} tone="text-brand" />
-            <Stat label="Overdue" value={summary.overdue.length} href="/app/tasks" tone="text-destructive" />
-            <Stat label="Open tasks" value={summary.openTasks} href="/app/tasks" detail={`of ${summary.tasks}`} />
-            <Stat label="Next 6 days" value={summary.upcoming.length} href="/app/calendar" />
+      </div>
+      {open && (
+        <section className={styles.panel} role="dialog" aria-label="Conversation">
+          <header>Conversation<button onClick={close} aria-label="Close conversation"><IconX size={18}/></button></header>
+          <div className={styles.thread} role="log" aria-label="Messages" ref={thread} tabIndex={0}>
+            {!turns.length && <p>Choose a source or search your notes. This conversation lasts until you leave Home.</p>}
+            {turns.map((turn,i) => <article key={i}>
+              <div className={styles.prompt}>{turn.question}</div>
+              <strong className={styles.sender}>Chibako</strong>
+              {answer(turn)}
+            </article>)}
           </div>
-        </Card>
-      </section>
-
-      <div className="flex min-w-0 flex-col gap-3 xl:col-start-1 xl:row-start-1">
-        <Card size="sm" className="flex-1">
-          <CardHeader>
-            <CardTitle>Today</CardTitle>
-            <CardDescription>
-              {summary.overdue.length ? `${plural(summary.today.length, "item")} today, ${summary.overdue.length} overdue` : plural(summary.today.length, "item")}
-            </CardDescription>
-            <CardAction><Link href="/app/tasks" className={ghostLink}>All tasks</Link></CardAction>
-          </CardHeader>
-          <CardContent>
-            {agenda.length ? (
-              <ul>
-                {agenda.slice(0, LIST_LIMIT + 1).map((note) => <DatedRow key={note.id} note={note} today={today} onOpen={openNote} projects={context.projects} />)}
-              </ul>
-            ) : <p className="py-2 text-sm text-muted-foreground">Nothing scheduled today.</p>}
-            {agenda.length > LIST_LIMIT + 1 && <p className="pt-2 text-muted-foreground">and {agenda.length - LIST_LIMIT - 1} more in Tasks</p>}
-          </CardContent>
-        </Card>
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>Upcoming</CardTitle>
-            <CardDescription>Starting in the next 6 days</CardDescription>
-            <CardAction><Link href="/app/calendar" className={ghostLink}>Calendar</Link></CardAction>
-          </CardHeader>
-          <CardContent>
-            {summary.upcoming.length ? (
-              <ul>
-                {summary.upcoming.slice(0, LIST_LIMIT).map((note) => <DatedRow key={note.id} note={note} today={today} onOpen={openNote} projects={context.projects} />)}
-              </ul>
-            ) : <p className="py-2 text-sm text-muted-foreground">Nothing scheduled yet.</p>}
-            {summary.upcoming.length > LIST_LIMIT && <p className="pt-2 text-muted-foreground">and {summary.upcoming.length - LIST_LIMIT} more in Calendar</p>}
-          </CardContent>
-        </Card>
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>Tasks by status</CardTitle>
-            <CardDescription>{summary.tasks ? `${doneTasks} of ${summary.tasks} done` : "No tasks yet"}</CardDescription>
-          </CardHeader>
-          {summary.tasks > 0 && (
-            <CardContent>
-              <div aria-hidden="true" className="flex h-2 gap-px overflow-hidden rounded-sm bg-muted">
-                {summary.statuses.map((group, index) => (
-                  <div key={group.status} className={statusTone(group.status, index)} style={{ flexGrow: group.count }} />
-                ))}
-              </div>
-              <ul className="mt-2">
-                {summary.statuses.map((group, index) => (
-                  <li key={group.status}>
-                    <Link href={group.status ? `/app/tasks?status=${encodeURIComponent(group.status)}` : "/app/tasks"} className={cn(row, "py-1.5")}>
-                      <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-sm", statusTone(group.status, index))} />
-                      <span className="min-w-0 flex-1 truncate">{group.status || "No status"}</span>
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{group.count}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          )}
-        </Card>
-      </div>
-
-      <div className="flex min-w-0 flex-col gap-3 xl:col-start-3 xl:row-start-1">
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>Calendar</CardTitle>
-            <CardDescription>Pick a day to open it</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <DatedNotesCalendar compact notes={notes} selected={today} onSelect={(day) => router.push(`/app/calendar?date=${day}`)} />
-          </CardContent>
-        </Card>
-        {finance && (
-          <Card size="sm" className="flex-1">
-            <CardHeader>
-              <CardTitle className="text-2xl font-semibold tabular-nums"><CompactMoney cents={finance.netCents} /></CardTitle>
-              <CardDescription>Net balance</CardDescription>
-              <CardAction><Link href="/app/finance" className={ghostLink}>Finance</Link></CardAction>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              <dl className="grid grid-cols-3 gap-3">
-                <Figure label="Spendable"><CompactMoney cents={finance.spendableCents} /></Figure>
-                <Figure label="Owed to me"><CompactMoney cents={finance.owedToMeCents} /></Figure>
-                <Figure label="Debt"><CompactMoney cents={finance.debtCents} /></Figure>
-              </dl>
-              <div className="border-t border-border pt-3">
-                <p className="mb-2 font-medium">This month</p>
-                <dl className="grid grid-cols-3 gap-3">
-                  <Figure label="Income"><CompactMoney cents={finance.monthIncomeCents} /></Figure>
-                  <Figure label="Spent"><CompactMoney cents={finance.monthSpendingCents} /></Figure>
-                  <Figure label="Limit">{finance.monthLimitCents ? <CompactMoney cents={finance.monthLimitCents} /> : "Not set"}</Figure>
-                </dl>
-                {finance.monthLimitCents > 0 && (
-                  <div
-                    role="progressbar"
-                    aria-label="Spending against this month's limit"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={limitPercent}
-                    className="mt-3 h-2 overflow-hidden rounded-sm bg-muted"
-                  >
-                    <div
-                      className={cn("h-full", finance.monthSpendingCents > finance.monthLimitCents ? "bg-destructive" : "bg-primary")}
-                      style={{ width: `${limitPercent}%` }}
-                    />
-                  </div>
-                )}
-              </div>
-              {finance.attention.length > 0 && (
-                <ul className="border-t border-border pt-2">
-                  {finance.attention.map((item) => (
-                    <li key={item.id}>
-                      <Link href="/app/finance" className={row}>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium">{item.title}</span>
-                          <span className={cn("block text-xs text-muted-foreground", item.urgency === "overdue" && "text-destructive")}>
-                            {urgencyLabel[item.urgency]}
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatPHP(item.amount_cents)}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {finance.attentionTotal > finance.attention.length && (
-                <p className="text-muted-foreground">and {finance.attentionTotal - finance.attention.length} more to review</p>
-              )}
-            </CardContent>
-          </Card>
-        )}
-      </div>
-
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Pinned</CardTitle>
-          <CardDescription>Pinned notes and bookmarks</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <NoteLinks
-            items={summary.quick.slice(0, LIST_LIMIT).map((item) => ({ id: item.id, title: item.title, sub: item.folder || "Vault root" }))}
-            empty="Pin or bookmark a note to keep it here."
-          />
-        </CardContent>
-      </Card>
-
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2 md:order-last md:col-span-2 xl:order-none xl:col-span-1">
-        <Card size="sm" className={cn(!summary.agent && "sm:col-span-2")}>
-          <CardHeader>
-            <CardTitle>Recent notes</CardTitle>
-            <CardDescription>Your latest edits</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <NoteLinks
-              items={summary.recent.map((note) => ({ id: note.id, title: note.title, sub: note.folder || "Vault root", meta: timeAgo(note.updated_at, now) }))}
-              empty="No notes yet."
-            />
-          </CardContent>
-        </Card>
-        {summary.agent && (
-          <Card size="sm">
-            <CardHeader>
-              <CardTitle>Agent activity</CardTitle>
-              <CardDescription>Latest notes saved by your agents</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <NoteLinks
-                items={summary.agent.map(({ note, project }) => ({ id: note.id, title: note.title, sub: project || "Shared", meta: timeAgo(note.updated_at, now) }))}
-                empty="No agent notes yet."
-              />
-            </CardContent>
-          </Card>
-        )}
-      </div>
-
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Vault</CardTitle>
-          <CardDescription>Your notes at a glance</CardDescription>
-          <CardAction><Link href="/app/graph" className={ghostLink}>Open graph</Link></CardAction>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid grid-cols-2 gap-3">
-            <Figure label="Notes">{summary.notes}</Figure>
-            <Figure label="Folders">{vault.folders}</Figure>
-            <Figure label="Links">{vault.links}</Figure>
-            <Figure label="New this week">{summary.createdThisWeek}</Figure>
-          </dl>
-        </CardContent>
-      </Card>
-
-      {drawer.key > 0 && (
-        <TaskDrawer
-          key={drawer.key}
-          open={drawer.open}
-          noteId={drawer.noteId}
-          date={today}
-          onOpenChange={(open) => setDrawer((d) => ({ ...d, open }))}
-        />
+          {composer}
+        </section>
       )}
-    </div>
+      {drawer.key > 0 && <TaskDrawer key={drawer.key} open={drawer.open} noteId={drawer.noteId} date={today}
+        onOpenChange={value => setDrawer(d => ({ ...d, open: value }))}/>}
+    </section>
   );
 }

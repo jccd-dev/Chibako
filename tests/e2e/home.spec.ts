@@ -38,14 +38,46 @@ test("Home shows the dashboard without the file panel", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "Files and folders" })).toHaveCount(0);
   const glance = page.getByRole("region", { name: "Today at a glance" });
   await expect(glance.getByText(/overdue tasks? waiting on you/)).toBeVisible();
-  await expect(page.getByRole("button", { name: new RegExp(`Home due ${stamp}`) })).toBeVisible();
-  await expect(page.getByRole("button", { name: new RegExp(`Home late ${stamp}`) })).toBeVisible();
-  await expect(page.getByRole("button", { name: new RegExp(`Home soon ${stamp}`) })).toBeVisible();
-  await expect(page.getByRole("link", { name: new RegExp(`Home pinned ${stamp}`) }).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Not started/ })).toBeVisible();
-  await expect(page.getByText("Net balance")).toBeVisible();
-  await expect(page.getByText("This month", { exact: true })).toBeVisible();
-  await expect(page.getByText("New this week")).toBeVisible();
+  const chat = page.getByRole("dialog", { name: "Conversation" });
+  await expect(chat).toHaveCount(0);
+  const orb = glance.locator("canvas");
+  await expect(orb).toBeVisible();
+  await expect.poll(() => orb.evaluate((canvas: HTMLCanvasElement) =>
+    canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some(Boolean),
+  )).toBe(true);
+  await orb.click();
+  await page.getByRole("button", { name: "Speaking" }).click();
+
+  await glance.getByRole("button", { name: "Plan my day" }).click();
+  await expect(chat.getByRole("button", { name: new RegExp(`Home due ${stamp}`) })).toBeVisible();
+  await expect(chat.getByRole("button", { name: new RegExp(`Home late ${stamp}`) })).toBeVisible();
+  await expect(chat.getByRole("button", { name: new RegExp(`Home soon ${stamp}`) })).toBeVisible();
+  await expect(chat.getByRole("link", { name: /^Not started/ })).toBeVisible();
+  const input = chat.getByRole("textbox");
+  for (const message of ["Notes", "Finance", `Home pinned ${stamp}`]) {
+    await input.fill(message);
+    await input.press("Enter");
+  }
+  await expect(chat.getByText("Matching notes")).toBeVisible();
+  await expect(chat.getByRole("link", { name: new RegExp(`Home pinned ${stamp}`) }).first()).toBeVisible();
+  await expect(chat.getByText(/Net balance/)).toBeVisible();
+  await expect(chat.getByText("This month", { exact: true })).toBeVisible();
+  await expect(chat.getByText(/New this week/)).toBeVisible();
+  await expect(chat.getByRole("article")).toHaveCount(4);
+  await chat.getByRole("button", { name: "Expand note activity" }).click();
+  await expect(page.getByRole("dialog", { name: "Note activity" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(chat).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(chat).toHaveCount(0);
+  await glance.getByRole("button", { name: "Conversation" }).click();
+  await expect(chat.getByRole("article")).toHaveCount(4);
+  await chat.getByRole("button", { name: "Close conversation" }).click();
+
+  await page.getByRole("button", { name: "New task", exact: true }).first().click();
+  await expect(page.getByRole("dialog", { name: "New task" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Home never shows the file panel: no toggle, and Files leaves for the notes area with the tree open.
   await expect(page.getByRole("button", { name: /left sidebar/ })).toHaveCount(0);

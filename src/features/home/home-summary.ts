@@ -32,9 +32,11 @@ export interface HomeSummary {
   /** Pinned Notes, then bookmarks under their label. */
   quick: { id: string; title: string; folder: string }[];
   /** Latest agent memory Notes with their project ("" at the area root); null when memory is off. */
+  memoryCount: number;
   agent: { note: NoteSummary; project: string }[] | null;
   /** Notes created on `today` or the six days before it. */
   createdThisWeek: number;
+  creationDays: { date: string; count: number }[];
   /** Latest edits outside agent memory. */
   recent: NoteSummary[];
 }
@@ -84,7 +86,15 @@ export function summarizeHome(notes: NoteSummary[], today: string, context: Home
     if (note && !quick.has(note.id)) quick.set(note.id, { id: note.id, title: bookmark.label || note.title, folder: note.folder });
   }
 
-  const weekStart = new Date(noteDateToDate(addDays(today, -6))).getTime() / 1000;
+  const memories = memoryFolder === null ? [] : notes.filter(note => inMemory(note) && !bookkeeping.has(note.id));
+  const creationDays = Array.from({ length: 7 }, (_, i) => ({ date: addDays(today, i - 6), count: 0 }));
+  const days = new Map(creationDays.map(day => [day.date, day]));
+  const start = noteDateToDate(creationDays[0].date).getTime() / 1000;
+  for (const note of notes) {
+    if (note.created_at < start) continue;
+    const day = days.get(dateToNoteDate(new Date(note.created_at * 1000)));
+    if (day) day.count++;
+  }
   return {
     notes: notes.length,
     tasks: tasks.length,
@@ -95,9 +105,11 @@ export function summarizeHome(notes: NoteSummary[], today: string, context: Home
     upcoming: pending.filter((note) => note.date > today && note.date <= addDays(today, 6)).sort(byDate),
     statuses: [...counts].filter(([, count]) => count > 0).map(([status, count]) => ({ status, count })),
     quick: [...quick.values()],
-    agent: memoryFolder === null ? null : latest(notes.filter((note) => inMemory(note) && !bookkeeping.has(note.id)))
+    memoryCount: memories.length,
+    agent: memoryFolder === null ? null : latest(memories)
       .map((note) => ({ note, project: note.folder === memoryFolder ? "" : note.folder.slice(memoryFolder.length + 1) })),
-    createdThisWeek: notes.filter((note) => note.created_at >= weekStart).length,
+    creationDays,
+    createdThisWeek: creationDays.reduce((sum, day) => sum + day.count, 0),
     recent: latest(notes.filter((note) => !inMemory(note))),
   };
 }

@@ -11,6 +11,8 @@ export interface ToneClasses {
   dot: string;
   /** Subtle column drop-target tint. */
   columnTint: string;
+  /** Tone-matched column drop-target ring. */
+  columnRing: string;
   /** Active filter chip classes prefixed with `aria-pressed:` to beat Toggle's base active styling. */
   filterActive: string;
 }
@@ -29,6 +31,7 @@ export const PASTEL_TONE_CLASSES: Record<PastelTone, ToneClasses> = {
     pillTrigger: "bg-[var(--pastel-slate-bg)] text-[var(--pastel-slate-fg)] dark:bg-[var(--pastel-slate-bg)] hover:brightness-[0.96] dark:hover:bg-[var(--pastel-slate-bg)] dark:hover:brightness-110",
     dot: "bg-[var(--pastel-slate-dot)]",
     columnTint: "bg-[var(--pastel-slate-surface)]",
+    columnRing: "ring-[var(--pastel-slate-dot)]/45",
     filterActive: "aria-pressed:bg-[var(--pastel-slate-bg)] aria-pressed:text-[var(--pastel-slate-fg)] aria-pressed:hover:bg-[var(--pastel-slate-bg)] aria-pressed:hover:brightness-[0.96] dark:aria-pressed:hover:brightness-110",
   },
   sky: {
@@ -36,6 +39,7 @@ export const PASTEL_TONE_CLASSES: Record<PastelTone, ToneClasses> = {
     pillTrigger: "bg-[var(--pastel-sky-bg)] text-[var(--pastel-sky-fg)] dark:bg-[var(--pastel-sky-bg)] hover:brightness-[0.96] dark:hover:bg-[var(--pastel-sky-bg)] dark:hover:brightness-110",
     dot: "bg-[var(--pastel-sky-dot)]",
     columnTint: "bg-[var(--pastel-sky-surface)]",
+    columnRing: "ring-[var(--pastel-sky-dot)]/45",
     filterActive: "aria-pressed:bg-[var(--pastel-sky-bg)] aria-pressed:text-[var(--pastel-sky-fg)] aria-pressed:hover:bg-[var(--pastel-sky-bg)] aria-pressed:hover:brightness-[0.96] dark:aria-pressed:hover:brightness-110",
   },
   mint: {
@@ -43,6 +47,7 @@ export const PASTEL_TONE_CLASSES: Record<PastelTone, ToneClasses> = {
     pillTrigger: "bg-[var(--pastel-mint-bg)] text-[var(--pastel-mint-fg)] dark:bg-[var(--pastel-mint-bg)] hover:brightness-[0.96] dark:hover:bg-[var(--pastel-mint-bg)] dark:hover:brightness-110",
     dot: "bg-[var(--pastel-mint-dot)]",
     columnTint: "bg-[var(--pastel-mint-surface)]",
+    columnRing: "ring-[var(--pastel-mint-dot)]/45",
     filterActive: "aria-pressed:bg-[var(--pastel-mint-bg)] aria-pressed:text-[var(--pastel-mint-fg)] aria-pressed:hover:bg-[var(--pastel-mint-bg)] aria-pressed:hover:brightness-[0.96] dark:aria-pressed:hover:brightness-110",
   },
   amber: {
@@ -50,6 +55,7 @@ export const PASTEL_TONE_CLASSES: Record<PastelTone, ToneClasses> = {
     pillTrigger: "bg-[var(--pastel-amber-bg)] text-[var(--pastel-amber-fg)] dark:bg-[var(--pastel-amber-bg)] hover:brightness-[0.96] dark:hover:bg-[var(--pastel-amber-bg)] dark:hover:brightness-110",
     dot: "bg-[var(--pastel-amber-dot)]",
     columnTint: "bg-[var(--pastel-amber-surface)]",
+    columnRing: "ring-[var(--pastel-amber-dot)]/45",
     filterActive: "aria-pressed:bg-[var(--pastel-amber-bg)] aria-pressed:text-[var(--pastel-amber-fg)] aria-pressed:hover:bg-[var(--pastel-amber-bg)] aria-pressed:hover:brightness-[0.96] dark:aria-pressed:hover:brightness-110",
   },
   rose: {
@@ -57,6 +63,7 @@ export const PASTEL_TONE_CLASSES: Record<PastelTone, ToneClasses> = {
     pillTrigger: "bg-[var(--pastel-rose-bg)] text-[var(--pastel-rose-fg)] dark:bg-[var(--pastel-rose-bg)] hover:brightness-[0.96] dark:hover:bg-[var(--pastel-rose-bg)] dark:hover:brightness-110",
     dot: "bg-[var(--pastel-rose-dot)]",
     columnTint: "bg-[var(--pastel-rose-surface)]",
+    columnRing: "ring-[var(--pastel-rose-dot)]/45",
     filterActive: "aria-pressed:bg-[var(--pastel-rose-bg)] aria-pressed:text-[var(--pastel-rose-fg)] aria-pressed:hover:bg-[var(--pastel-rose-bg)] aria-pressed:hover:brightness-[0.96] dark:aria-pressed:hover:brightness-110",
   },
   lavender: {
@@ -64,6 +71,7 @@ export const PASTEL_TONE_CLASSES: Record<PastelTone, ToneClasses> = {
     pillTrigger: "bg-[var(--pastel-lavender-bg)] text-[var(--pastel-lavender-fg)] dark:bg-[var(--pastel-lavender-bg)] hover:brightness-[0.96] dark:hover:bg-[var(--pastel-lavender-bg)] dark:hover:brightness-110",
     dot: "bg-[var(--pastel-lavender-dot)]",
     columnTint: "bg-[var(--pastel-lavender-surface)]",
+    columnRing: "ring-[var(--pastel-lavender-dot)]/45",
     filterActive: "aria-pressed:bg-[var(--pastel-lavender-bg)] aria-pressed:text-[var(--pastel-lavender-fg)] aria-pressed:hover:bg-[var(--pastel-lavender-bg)] aria-pressed:hover:brightness-[0.96] dark:aria-pressed:hover:brightness-110",
   },
 };

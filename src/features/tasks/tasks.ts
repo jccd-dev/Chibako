@@ -8,7 +8,7 @@ import { datedNotes, isNoteDate, type DatedNote } from "../calendar/note-dates";
 import { folderChoices, isTask } from "../calendar/task-folder";
 import { normalizeFolder } from "../organization/folders";
 import { enableProject, getProject, listProjects, projectInFolder } from "./projects";
-import { STATUS_GROUP_LABELS, TASK_KEYS, defaultStatusGroup, statusGroup, taskStatuses, type StatusGroup, type TaskStatus } from "./workflow";
+import { STATUS_GROUP_LABELS, TASK_KEYS, defaultStatusGroup, managedTaskFolder, statusGroup, taskStatuses, type StatusGroup, type TaskStatus } from "./workflow";
 
 export const TASK_VIEWS = ["all", "inbox", "notes"] as const;
 export const TASK_SORTS = ["title", "status", "priority", "date", "folder", "updated"] as const;
@@ -330,8 +330,7 @@ export function saveTask(input: TaskPatch & ({ id: string; expected_revision: nu
     if (!project && input.status && statuses.length && !statuses.some((s) => s.name === input.status)) {
       throw new NoteInputError(`Choose a task status: ${statuses.map((s) => s.name).join(", ")}.`);
     }
-    const path = normalizeFolder(input.folder ?? "Tasks");
-    if (getNoteByPath(path, input.title)) throw new NoteInputError("A note with this name already exists in that folder.", 409);
+    const path = normalizeFolder(input.folder ?? managedTaskFolder(project));
     properties.type = "task";
     properties.status = input.status ?? statuses[0]?.name ?? null;
     const result = createNote({ title: input.title, folder: path, properties });

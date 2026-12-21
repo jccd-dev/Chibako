@@ -23,6 +23,20 @@ export interface ProjectConfig {
 /** What the app calls tasks without a project. A project is a "task page" in the UI. */
 export const NO_TASK_PAGE = "No task page";
 
+export const ROOT_TASK_FOLDER = "Tasks";
+
+export function managedTaskFolder(project: { folder?: string | null } | null | undefined): string {
+  const folder = project?.folder?.trim().replace(/^\/+|\/+$/g, "");
+  return folder ? `${folder}/${ROOT_TASK_FOLDER}` : ROOT_TASK_FOLDER;
+}
+
+export function projectFolderForManagedTaskFolder(folder: string): string | null {
+  const normalized = folder.trim().replace(/^\/+|\/+$/g, "");
+  const suffix = `/${ROOT_TASK_FOLDER}`;
+  if (!normalized.endsWith(suffix)) return null;
+  return normalized.slice(0, -suffix.length) || null;
+}
+
 /** Where a status applies, to end a sentence. */
 export function statusScope(pageTitle: string | undefined): string {
   return pageTitle ? `in ${pageTitle}` : "for tasks with no task page";

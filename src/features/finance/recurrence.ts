@@ -6,8 +6,9 @@ import { financeMutation, parseFinance } from "./mutations";
 import { validateTransactionClassifications } from "./activity";
 import { occurrenceDate as calendarOccurrenceDate } from "./schedule-calendar";
 import { pendingPlan, postPlan, positiveAmount, readPlan, validatePlanAccount, validatePlanObligation } from "./planning";
-import { createScheduleSchema, updateScheduleSchema, getScheduleSchema, listSchedulesSchema, scheduleActionSchema, catchUpPlansSchema, skipPlansSchema,
+import { createScheduleSchema, updateScheduleSchema, getScheduleSchema, listSchedulesSchema, pauseScheduleSchema, resumeScheduleSchema, catchUpPlansSchema, skipPlansSchema,
   type FinanceSchedule, type SchedulePage, type CatchUpResult, type SkippedPlans } from "./recurrence-types";
+import { planActionSchema } from "./planning-types";
 
 type ScheduleRow = Omit<FinanceSchedule, "currency" | "paused" | "next_due_date" | "tag_ids"> & {
   paused: number; deleted_at: number | null; text: string; tag_ids: string; next_index: number; generation: number; slot_offset: number; created_at: number; updated_at: number;
@@ -15,7 +16,7 @@ type ScheduleRow = Omit<FinanceSchedule, "currency" | "paused" | "next_due_date"
 type ExistingOccurrence = {
   id: string;
   status: "pending" | "satisfied" | "cancelled";
-  cancel_reason: "skipped" | "boundary" | "cadence" | null;
+  cancel_reason: "skipped" | "boundary" | "cadence" | "paused" | null;
   schedule_generation: number | null;
   version: number;
 };
@@ -58,7 +59,7 @@ function fromRow(row: ScheduleRow, details: boolean): FinanceSchedule {
   Reflect.deleteProperty(compact, "deleted_at");
   const pending = getDb().prepare("SELECT MIN(CASE WHEN occurrence_date>? THEN occurrence_date END) AS date, COUNT(*) AS count FROM finance_plans WHERE schedule_id=? AND status='pending'")
     .get(today(), row.id) as { date: string | null; count: number };
-  return { ...compact, currency: "PHP", paused: !!paused, pending_count: pending.count, next_due_date: pending.date ?? occurrenceDate(row, next_index),
+  return { ...compact, currency: "PHP", paused: !!paused, pending_count: pending.count, next_due_date: paused ? null : pending.date ?? occurrenceDate(row, next_index),
     ...(details ? { text, tag_ids: JSON.parse(tag_ids) as string[], created_at, updated_at } : {}) };
 }
 function readSchedule(id: string, details = false) { return fromRow(readRow(id), details); }
@@ -138,7 +139,7 @@ function materializeSchedules(rows: ScheduleRow[], through: string, limit = 1000
       if (!alreadyActive && !explicitlySkipped) {
         const reopen = current?.status === "cancelled" && current.cancel_reason !== null
           ? current
-          : current ? undefined : existing.find(plan => plan.status === "cancelled" && plan.cancel_reason === "boundary");
+          : current ? undefined : existing.find(plan => plan.status === "cancelled" && (plan.cancel_reason === "boundary" || plan.cancel_reason === "paused"));
         if (reopen) {
           if (reopen.version === Number.MAX_SAFE_INTEGER) throw new FinanceError("Plan version limit reached", 409, "version_conflict");
           db.prepare(`UPDATE finance_plans SET type=?,account_id=?,amount_cents=?,due_date=?,category_id=?,subcategory_id=?,
@@ -173,27 +174,52 @@ export function skipPlans(actor: FinanceActor, input: unknown): SkippedPlans {
     return { result: { plans }, affectedIds: plans.map(plan => plan.id), before, after: plans };
   });
 }
-function setPaused(actor: FinanceActor, id: string, input: unknown, paused: boolean): { schedule: FinanceSchedule } {
+export function pauseSchedule(actor: FinanceActor, id: string, input: unknown): { schedule: FinanceSchedule } {
   authorizeFinance(actor, "finance:manage"); parseFinance(getScheduleSchema, { id });
-  const { request_id, ...payload } = parseFinance(scheduleActionSchema, input);
-  return financeMutation(actor, request_id, paused ? "schedule.pause" : "schedule.resume", { id, ...payload }, () => {
-    const row = editableSchedule(id, payload.version), before = readSchedule(id, true);
-    if (!!row.paused === paused) throw new FinanceError(paused ? "Schedule is already paused" : "Schedule is already active", 409, "invalid_state");
-    if (!paused) {
-      validateAutomatic(actor, row);
-      if (getDb().prepare("SELECT id FROM finance_plans WHERE schedule_id=? AND status='pending' AND automatic_eligible=1 AND automatic_posted=0 LIMIT 1").get(id))
-        authorizeFinance(actor, "finance:write");
+  const { request_id, ...payload } = parseFinance(pauseScheduleSchema, input);
+  return financeMutation(actor, request_id, "schedule.pause", { id, ...payload }, () => {
+    const row = editableSchedule(id, payload.version), db = getDb(), before = readSchedule(id, true);
+    if (row.paused) throw new FinanceError("Schedule is already paused", 409, "invalid_state");
+    const pauseDate = payload.as_of ?? today();
+    const future = db.prepare("SELECT id,version FROM finance_plans WHERE schedule_id=? AND status='pending' AND due_date>? ORDER BY due_date,id").all(id, pauseDate) as { id: string; version: number }[];
+    if (future.some(plan => plan.version === Number.MAX_SAFE_INTEGER)) throw new FinanceError("Occurrence version limit reached", 409, "version_conflict");
+    const beforePlans = future.map(plan => readPlan(plan.id, true)), timestamp = now();
+    db.prepare("UPDATE finance_plans SET status='cancelled',cancel_reason='paused',automatic_eligible=0,version=version+1,updated_at=? WHERE schedule_id=? AND status='pending' AND due_date>?").run(timestamp, id, pauseDate);
+    db.prepare("UPDATE finance_schedules SET paused=1,version=version+1,updated_at=? WHERE id=?").run(timestamp, id);
+    return { result: { schedule: readSchedule(id) }, affectedIds: [id, ...future.map(plan => plan.id)],
+      before: { schedule: before, plans: beforePlans }, after: { schedule: readSchedule(id, true), plans: future.map(plan => readPlan(plan.id, true)) } };
+  });
+}
+export function resumeSchedule(actor: FinanceActor, id: string, input: unknown): { schedule: FinanceSchedule } {
+  authorizeFinance(actor, "finance:manage"); parseFinance(getScheduleSchema, { id });
+  const { request_id, ...payload } = parseFinance(resumeScheduleSchema, input);
+  return financeMutation(actor, request_id, "schedule.resume", { id, ...payload }, () => {
+    const row = editableSchedule(id, payload.version), db = getDb(), before = readSchedule(id, true);
+    if (!row.paused) throw new FinanceError("Schedule is already active", 409, "invalid_state");
+    validateAutomatic(actor, row);
+    if (db.prepare("SELECT id FROM finance_plans WHERE schedule_id=? AND status='pending' AND automatic_eligible=1 AND automatic_posted=0 LIMIT 1").get(id))
+      authorizeFinance(actor, "finance:write");
+    if (payload.resume_date !== undefined) {
+      if (row.end_date !== null && payload.resume_date > row.end_date)
+        throw new FinanceError("Next due date must not be after the end date", 400, "invalid_input");
+      const claimed = db.prepare(`SELECT id FROM finance_plans WHERE schedule_id=? AND occurrence_date=?
+        AND (status IN ('pending','satisfied') OR (status='cancelled' AND (cancel_reason='skipped' OR cancel_reason IS NULL))) LIMIT 1`).get(id, payload.resume_date);
+      if (claimed) throw new FinanceError("Another occurrence already claims this date", 409, "occurrence_conflict");
+      const { count: consumed } = db.prepare(`SELECT COUNT(*) AS count FROM finance_plans WHERE schedule_id=?
+        AND (status IN ('pending','satisfied') OR (status='cancelled' AND (cancel_reason='skipped' OR cancel_reason IS NULL)))`).get(id) as { count: number };
+      if (consumed >= slotLimit(row)) throw new FinanceError("This schedule has no remaining payments", 400, "invalid_input");
+      db.prepare("UPDATE finance_schedules SET paused=0,start_date=?,generation=generation+1,next_index=0,slot_offset=?,automatic_error=NULL,version=version+1,updated_at=? WHERE id=?")
+        .run(payload.resume_date, consumed, now(), id);
+    } else {
+      const nextIndex = futureIndex(row, payload.resume_after ?? today());
+      db.prepare("UPDATE finance_schedules SET paused=0,next_index=?,version=version+1,updated_at=? WHERE id=?").run(nextIndex, now(), id);
     }
-    const nextIndex = paused ? row.next_index : futureIndex(row, payload.resume_after ?? today());
-    getDb().prepare("UPDATE finance_schedules SET paused=?,next_index=?,version=version+1,updated_at=? WHERE id=?").run(Number(paused), nextIndex, now(), id);
     return { result: { schedule: readSchedule(id) }, affectedIds: [id], before, after: readSchedule(id, true) };
   });
 }
-export function pauseSchedule(actor: FinanceActor, id: string, input: unknown) { return setPaused(actor, id, input, true); }
-export function resumeSchedule(actor: FinanceActor, id: string, input: unknown) { return setPaused(actor, id, input, false); }
 export function deleteSchedule(actor: FinanceActor, id: string, input: unknown): { schedule: FinanceSchedule } {
   authorizeFinance(actor, "finance:manage"); parseFinance(getScheduleSchema, { id });
-  const { request_id, ...payload } = parseFinance(scheduleActionSchema, input);
+  const { request_id, ...payload } = parseFinance(planActionSchema, input);
   return financeMutation(actor, request_id, "schedule.delete", { id, ...payload }, () => {
     editableSchedule(id, payload.version);
     const db = getDb(), before = readSchedule(id, true);

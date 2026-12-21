@@ -19,7 +19,11 @@ export const updateScheduleSchema = z.object(updatePlanSchema.shape).omit({ due_
   start_date: calendarDateSchema.optional(), end_date: calendarDateSchema.nullable().optional(),
 }).strict().refine(value => (value.from_plan_id === undefined) === (value.from_plan_version === undefined), "Provide both occurrence ID and version")
   .refine(value => Object.keys(value).some(key => !["request_id", "version", "from_plan_id", "from_plan_version"].includes(key)), "Provide a schedule change");
-export const scheduleActionSchema = planActionSchema.extend({ resume_after: calendarDateSchema.optional() });
+export const pauseScheduleSchema = planActionSchema.extend({ as_of: calendarDateSchema.optional() }).strict();
+export const resumeScheduleSchema = planActionSchema.extend({
+  resume_after: calendarDateSchema.optional(),
+  resume_date: calendarDateSchema.optional(),
+}).strict().refine(value => !(value.resume_after !== undefined && value.resume_date !== undefined), "Provide either resume_after or resume_date, not both");
 export const getScheduleSchema = getPlanSchema;
 export const listSchedulesSchema = z.object({
   paused: z.enum(["false", "true", "all"]).default("all"),
