@@ -11,8 +11,6 @@ import {
   forceCollide,
   forceX,
   forceY,
-  type ForceLink,
-  type ForceX,
   type Simulation,
   type SimulationLinkDatum,
   type SimulationNodeDatum,
@@ -20,11 +18,12 @@ import {
 import { select } from "d3-selection";
 import type { NoteSummary } from "@/lib/notes";
 import { cn } from "@/lib/utils";
-import { galaxyLayout, type GalaxyLayout } from "@/lib/graph-layout";
+import type { GalaxyLayout } from "@/lib/graph-layout";
 import { radialLayout } from "@/lib/graph-radial-layout";
-import { nodeRadius, placementColor, sameGroup, type GraphPattern } from "@/features/graph/galaxy-style";
+import { nodeRadius, placementColor } from "@/features/graph/galaxy-style";
 import { useGraphPattern } from "@/features/graph/use-graph-pattern";
 import { useGraphLabels } from "@/features/graph/use-graph-labels";
+import { GraphGlobe } from "./GraphGlobe";
 import { GraphLegend } from "@/features/graph/components/GraphLegend";
 import { GraphPatternSwitch } from "@/features/graph/components/GraphPatternSwitch";
 import { useGraphViewport, type GraphBounds } from "@/features/graph/use-graph-viewport";
@@ -46,7 +45,7 @@ type GraphLink = Omit<SimulationLinkDatum<GraphNode>, "source" | "target"> & {
 
 interface GraphData {
   nodes: NoteSummary[];
-  links: GraphLink[];
+  links: { source: string; target: string }[];
 }
 
 const ORPHAN_OPACITY = 0.15;
@@ -54,11 +53,8 @@ const HOVER_DIM = 0.25;
 const LINK_OPACITY = 0.32;
 // Links between galaxies (or radial clusters) would otherwise drown the pattern.
 const CROSS_GROUP_OPACITY = 0.3;
-// Pull toward each note's layout slot; links are weak so the pattern holds. Radial
-// clusters need a firmer pull because their many cross-cluster links tug on hubs.
-const SLOT_STRENGTH: Record<GraphPattern, number> = { galaxy: 0.3, radial: 0.6 };
-// Divided by the larger endpoint degree so a hub's links together stay weaker than its slot pull.
-const LINK_STRENGTH: Record<GraphPattern, number> = { galaxy: 0.08, radial: 0.04 };
+const SLOT_STRENGTH = 0.6;
+const LINK_STRENGTH = 0.04;
 
 function endpoints(link: GraphLink): [string, string] {
   return [typeof link.source === "object" ? link.source.id : link.source, typeof link.target === "object" ? link.target.id : link.target];
@@ -89,7 +85,8 @@ export function GraphView() {
   const [orphansOnly, setOrphansOnly] = useState(false);
   const [folder, setFolder] = useState("");
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [pattern, setPattern] = useGraphPattern();
+  const [choice, setPattern] = useGraphPattern();
+  const globe = choice === "globe";
   const [labels, setLabels] = useGraphLabels();
   const [controlsOpen, setControlsOpen] = useState(false);
 
@@ -109,25 +106,17 @@ export function GraphView() {
     () => (data?.nodes ?? []).map((n) => ({ id: n.id, title: n.title, kind: n.kind, folder: n.folder })),
     [data]
   );
-  const links = useMemo(() => (data?.links ?? []).map((l) => ({ source: l.source, target: l.target })), [data]);
+  const links = useMemo<GraphLink[]>(() => (data?.links ?? []).map((l) => ({ source: l.source, target: l.target })), [data]);
   const folders = useMemo(() => [...new Set(nodes.map((n) => n.folder).filter(Boolean))].sort(), [nodes]);
 
-  // Target slots for both patterns, computed from the id-only links before d3 rewrites them.
-  const layouts = useMemo(() => {
-    const plain = links.map((l) => ({ source: String(l.source), target: String(l.target) }));
-    return { galaxy: galaxyLayout(nodes, plain), radial: radialLayout(nodes, plain) };
-  }, [nodes, links]);
-  const layout = layouts[pattern];
+  const layout = useMemo(() => radialLayout(nodes, data?.links ?? []), [nodes, data]);
   const degree = layout.degree;
   const bounds = useMemo<GraphBounds | null>(() => {
-    if (!layout.galaxies.length) return null;
-    return {
-      minX: Math.min(...layout.galaxies.map((g) => g.x - g.radius)),
-      maxX: Math.max(...layout.galaxies.map((g) => g.x + g.radius)),
-      minY: Math.min(...layout.galaxies.map((g) => g.y - g.radius)),
-      maxY: Math.max(...layout.galaxies.map((g) => g.y + g.radius)),
-    };
-  }, [layout]);
+    const circle = layout.galaxies[0];
+    if (globe || !circle) return null;
+    const { x, y, radius } = circle;
+    return { minX: x - radius, maxX: x + radius, minY: y - radius, maxY: y + radius };
+  }, [globe, layout]);
 
   // Adjacency map: node id -> connected node ids (drives hover highlighting)
   const neighbors = useMemo(() => {
@@ -161,36 +150,26 @@ export function GraphView() {
 
   const { transformRef, fit } = useGraphViewport(svgRef, gRef, size, bounds);
 
-  // The simulation reads slots through this ref, so a pattern switch retargets it in place.
-  const layoutRef = useRef(layout);
-  const patternRef = useRef(pattern);
-  const appliedLayoutRef = useRef<GalaxyLayout | null>(null);
-  useEffect(() => {
-    layoutRef.current = layout;
-    patternRef.current = pattern;
-  }, [layout, pattern]);
-
   // Filters and hover never rebuild the simulation, so they dim the graph in
   // place instead of scattering every node with a fresh simulation pulse.
   useEffect(() => {
-    if (!nodes.length || !svgRef.current) return;
+    if (globe || !nodes.length || !svgRef.current) return;
     const svg = svgRef.current;
     const radiusFor = (node: GraphNode) => nodeRadius(node.kind, degree.get(node.id) ?? 0);
 
     // Start every note in its slot so loading never explodes the layout.
-    appliedLayoutRef.current = layoutRef.current;
-    seedSlots(nodes, layoutRef.current.placements);
-    const slotX = (node: GraphNode) => layoutRef.current.placements.get(node.id)?.x ?? 0;
-    const slotY = (node: GraphNode) => layoutRef.current.placements.get(node.id)?.y ?? 0;
+    seedSlots(nodes, layout.placements);
+    const slotX = (node: GraphNode) => layout.placements.get(node.id)?.x ?? 0;
+    const slotY = (node: GraphNode) => layout.placements.get(node.id)?.y ?? 0;
 
     const sim = forceSimulation(nodes)
       .force("link", forceLink<GraphNode, GraphLink>(links).id((node) => node.id).distance(30).strength((link) => {
         const [s, t] = endpoints(link);
-        return LINK_STRENGTH[patternRef.current] / Math.max(1, degree.get(s) ?? 1, degree.get(t) ?? 1);
+        return LINK_STRENGTH / Math.max(1, degree.get(s) ?? 1, degree.get(t) ?? 1);
       }))
       .force("collide", forceCollide<GraphNode>((node) => radiusFor(node) + 2.5))
-      .force("slotX", forceX<GraphNode>(slotX).strength(SLOT_STRENGTH[patternRef.current]))
-      .force("slotY", forceY<GraphNode>(slotY).strength(SLOT_STRENGTH[patternRef.current]))
+      .force("slotX", forceX<GraphNode>(slotX).strength(SLOT_STRENGTH))
+      .force("slotY", forceY<GraphNode>(slotY).strength(SLOT_STRENGTH))
       .alpha(0.25);
     simulationRef.current = sim;
 
@@ -288,23 +267,7 @@ export function GraphView() {
       window.removeEventListener("mouseleave", onDragEnd);
       root.selectAll("*").remove();
     };
-  }, [nodes, links, degree, nodesById, router, transformRef]);
-
-  // Switching pattern retargets the running simulation so notes glide to their new slots.
-  useEffect(() => {
-    const sim = simulationRef.current;
-    if (!sim || appliedLayoutRef.current === layout) return;
-    appliedLayoutRef.current = layout;
-    // d3 caches accessor results at initialize(); re-setting each accessor refreshes them.
-    for (const name of ["slotX", "slotY"]) {
-      const force = sim.force(name) as ForceX<GraphNode> | undefined;
-      force?.x(force.x()).strength(SLOT_STRENGTH[pattern]);
-    }
-    const link = sim.force("link") as ForceLink<GraphNode, GraphLink> | undefined;
-    link?.strength(link.strength());
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) seedSlots(nodes, layout.placements);
-    sim.alpha(0.8).restart();
-  }, [layout, nodes, pattern]);
+  }, [globe, layout, nodes, links, degree, nodesById, router, transformRef]);
 
   function resetView() {
     seedSlots(nodes, layout.placements);
@@ -321,7 +284,7 @@ export function GraphView() {
 
     const baseOpacity = (d: GraphNode) => {
       let o = 1;
-      if (orphansOnly && !(degree.get(d.id) ?? 0)) o = ORPHAN_OPACITY;
+      if (orphansOnly && degree.get(d.id)) o = ORPHAN_OPACITY;
       if (folder && d.folder !== folder) o = Math.min(o, ORPHAN_OPACITY);
       return o;
     };
@@ -343,19 +306,21 @@ export function GraphView() {
     };
 
     root.selectAll<SVGCircleElement, GraphNode>("circle.node")
-      .attr("fill", (d) => placementColor(pattern, layout.placements.get(d.id)))
+      .attr("fill", (d) => placementColor(layout.placements.get(d.id)))
       .attr("opacity", nodeOpacity);
     root.selectAll<SVGTextElement, GraphNode>("text.label")
       .attr("opacity", labelOpacity)
       .attr("font-weight", (d) => (related(d.id) ? 600 : 400));
 
     root.selectAll<SVGLineElement, GraphLink>("line.link")
-      .attr("stroke", (d) => placementColor(pattern, layout.placements.get(endpoints(d)[0])))
+      .attr("stroke", (d) => placementColor(layout.placements.get(endpoints(d)[0])))
       .attr("stroke-opacity", (d) => {
         const [s, t] = endpoints(d);
         const so = nodesById.get(s);
         const to = nodesById.get(t);
-        const inGroup = sameGroup(pattern, layout.placements.get(s), layout.placements.get(t));
+        const a = layout.placements.get(s);
+        const b = layout.placements.get(t);
+        const inGroup = a && b && a.galaxy === b.galaxy && a.cluster === b.cluster;
         const base =
           Math.min(so ? baseOpacity(so) : ORPHAN_OPACITY, to ? baseOpacity(to) : ORPHAN_OPACITY) *
           LINK_OPACITY *
@@ -364,14 +329,18 @@ export function GraphView() {
         return touchesHovered(d) ? 0.95 : Math.min(base, 0.05);
       })
       .attr("stroke-width", (d) => (touchesHovered(d) ? 0.9 : 0.5));
-  }, [hovered, orphansOnly, folder, nodes, links, neighbors, degree, nodesById, layout, pattern, labels]);
+  }, [globe, hovered, orphansOnly, folder, nodes, links, neighbors, degree, nodesById, layout, labels]);
 
   return (
-    <div ref={wrapRef} className="relative h-full w-full overflow-hidden">
-      <div className="absolute left-4 top-4 z-10 flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+    <div ref={wrapRef} className="@container relative h-full w-full overflow-hidden bg-background">
+      <div className="absolute left-4 top-4 z-10 pointer-events-none">
+        <h1 className="text-lg font-semibold leading-tight tracking-tight">Graph view</h1>
+        {data && <p className="text-xs text-muted-foreground">{nodes.length} notes · {links.length} links</p>}
+      </div>
+      <div className="absolute right-4 top-4 z-10 flex flex-col items-end gap-2 @4xl:flex-row @4xl:items-center">
         <Button
           variant="outline"
-          className="bg-popover text-muted-foreground sm:hidden dark:bg-popover"
+          className="bg-popover text-muted-foreground @4xl:hidden dark:bg-popover"
           onClick={() => setControlsOpen((v) => !v)}
           aria-expanded={controlsOpen}
           aria-controls="graph-controls"
@@ -379,7 +348,12 @@ export function GraphView() {
           <IconAdjustmentsHorizontal data-icon="inline-start" aria-hidden="true" />
           {controlsOpen ? "Hide controls" : "Controls"}
         </Button>
-        <div id="graph-controls" className={cn("w-44 flex-col items-stretch gap-2 sm:flex sm:w-auto sm:flex-row sm:items-center", controlsOpen ? "flex" : "hidden")}>
+        <div id="graph-controls" className={cn("w-56 flex-col items-stretch gap-2 rounded-lg bg-popover p-2 shadow-lg @4xl:flex @4xl:w-auto @4xl:flex-row @4xl:items-center @4xl:bg-transparent @4xl:p-0 @4xl:shadow-none", controlsOpen ? "flex" : "hidden")}>
+        <GraphPatternSwitch value={choice} onChange={next => {
+          setHovered(null);
+          setPattern(next);
+          setControlsOpen(false);
+        }} />
         <FolderPicker
           aria-label="Filter by folder"
           folders={folders}
@@ -397,24 +371,23 @@ export function GraphView() {
         >
           Orphans ({orphanCount})
         </Toggle>
-        <GraphPatternSwitch value={pattern} onChange={setPattern} />
         <Toggle
           variant="outline"
           className="bg-popover"
           pressed={labels}
           onPressedChange={setLabels}
-          title="Show index note labels"
+          title={globe ? "Show hub and index labels" : "Show index note labels"}
         >
           Labels
         </Toggle>
-        <Button
+        {!globe && <Button
           variant="outline"
           className="bg-popover text-muted-foreground dark:bg-popover"
           onClick={resetView}
           title="Reset zoom, pan, and layout"
         >
           Reset view
-        </Button>
+        </Button>}
         </div>
       </div>
       {loadError ? (
@@ -426,12 +399,16 @@ export function GraphView() {
           No notes yet — create a note to start the graph.
         </div>
       )}
-      <svg ref={svgRef} className="h-full w-full cursor-grab select-none active:cursor-grabbing fade-in">
+      <svg ref={svgRef} style={{ display: globe ? "none" : undefined }} className="h-full w-full cursor-grab select-none active:cursor-grabbing fade-in">
         <g ref={gRef}>
           <g className="graph-root" />
         </g>
       </svg>
-      {nodes.length > 0 && <GraphLegend pattern={pattern} />}
+      {globe && data && nodes.length > 0 && size.width > 0 && (
+        <GraphGlobe nodes={data.nodes} links={data.links} layout={layout} {...size}
+          folder={folder} orphansOnly={orphansOnly} labels={labels} neighbors={neighbors} />
+      )}
+      {!globe && nodes.length > 0 && <GraphLegend />}
       {hovered && (
         <div className="pointer-events-none absolute bottom-4 left-4 rounded-lg border border-border bg-popover px-3 py-1.5 text-xs shadow-lg fade-in">
           <span className="font-medium">{hovered.title}</span>

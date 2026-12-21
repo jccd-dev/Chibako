@@ -1,14 +1,14 @@
 "use client";
 
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { GraphPattern } from "@/features/graph/galaxy-style";
+import type { LayoutChoice } from "@/features/graph/use-graph-pattern";
 
-const OPTIONS: Array<{ value: GraphPattern; label: string }> = [
-  { value: "galaxy", label: "Galaxy" },
+const OPTIONS: Array<{ value: LayoutChoice; label: string }> = [
+  { value: "globe", label: "Globe" },
   { value: "radial", label: "Radial" },
 ];
 
-export function GraphPatternSwitch({ value, onChange }: { value: GraphPattern; onChange: (next: GraphPattern) => void }) {
+export function GraphPatternSwitch({ value, onChange }: { value: LayoutChoice; onChange: (next: LayoutChoice) => void }) {
   return (
     <ToggleGroup
       aria-label="Graph layout"
@@ -16,7 +16,7 @@ export function GraphPatternSwitch({ value, onChange }: { value: GraphPattern; o
       spacing={0}
       className="rounded-md bg-popover"
       value={[value]}
-      onValueChange={(values) => { if (values[0]) onChange(values[0] as GraphPattern); }}
+      onValueChange={(values) => { if (values[0]) onChange(values[0] as LayoutChoice); }}
     >
       {OPTIONS.map((option) => (
         <ToggleGroupItem key={option.value} value={option.value} className="flex-1">
