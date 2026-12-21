@@ -350,7 +350,9 @@ test("the Tasks board and table share project results, prompt for grouped moves 
   await expect(planned.getByLabel("21 items")).toBeVisible();
   await expect(planned.getByRole("article").first()).toContainText("2030");
   await expect(planned.getByRole("article").first()).toContainText("High");
-  expect(await shipped.evaluate((el) => el.clientHeight)).toBeLessThan(await planned.evaluate((el) => el.clientHeight));
+  const shippedAdd = (await shipped.getByRole("button", { name: "Add task to Shipped" }).boundingBox())!;
+  const plannedAdd = (await planned.getByRole("button", { name: "Add task to Planned" }).boundingBox())!;
+  expect(shippedAdd.y).toBeLessThan(plannedAdd.y);
   await planned.getByRole("button", { name: "Load more" }).click();
   await expect(planned.getByRole("article")).toHaveCount(21);
   await expect(board).not.toContainText(`Not mine ${suffix}`);
@@ -370,7 +372,7 @@ test("the Tasks board and table share project results, prompt for grouped moves 
   expect(await card.evaluate((el) => el.clientHeight)).toBe(
     await planned.getByRole("article").first().evaluate((el) => el.clientHeight),
   );
-  await expect(shipped.getByRole("button", { name: "Add task" })).toHaveCount(0);
+  await expect(shipped.getByRole("button", { name: "Add task to Shipped" })).toHaveCount(1);
   await expect(board.getByRole("button", { name: /^Add task to / })).toHaveCount(3);
   await card.dragTo(planned);
   await expect(planned.getByRole("article").filter({ hasText: `Aa card ${suffix}` })).toBeVisible();
@@ -457,7 +459,7 @@ test("the Tasks board and table share project results, prompt for grouped moves 
   await expect(page.getByRole("region", { name: "Live column" })).toContainText(`Bulk ${suffix} 02`);
 });
 
-test("a folder's task page is its one task database and new tasks default to Tasks", async ({ page }) => {
+test("a folder's task page is its one task database and new tasks save in its Tasks folder", async ({ page }) => {
   await authenticate(page);
   const suffix = Date.now();
   const folder = `Acme ${suffix}`;
@@ -484,12 +486,13 @@ test("a folder's task page is its one task database and new tasks default to Tas
   const region = page.getByRole("region", { name: "Task page" });
   await region.getByRole("button", { name: "New task" }).click();
   const drawer = page.getByRole("dialog");
+  await expect(drawer).toContainText(`Saves automatically as a note in ${folder}/Tasks.`);
   await drawer.getByLabel("Task title").fill(`Page task ${suffix}`);
   await expect(drawer.getByRole("status")).toHaveText("Saved");
   await page.keyboard.press("Escape");
   await expect(region).toContainText(`Page task ${suffix}`);
   const tasks = (await (await page.request.get(`/api/tasks?project=${taskPageId}`)).json()).tasks;
-  expect(tasks).toEqual([expect.objectContaining({ title: `Page task ${suffix}`, folder: "Tasks" })]);
+  expect(tasks).toEqual([expect.objectContaining({ title: `Page task ${suffix}`, folder: `${folder}/Tasks` })]);
   expect(await openTaskPage()).toBe(taskPageId);
 
   await page.goto(`/app/tasks?project=${taskPageId}`);
@@ -610,9 +613,24 @@ test("a long column scrolls the whole board, and its low cards still reach a sho
   expect(await board.evaluate((el) => el.scrollHeight > el.clientHeight
     && [...el.querySelectorAll("*")].every((child) => !/auto|scroll/.test(getComputedStyle(child).overflowY)))).toBe(true);
 
-  await board.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const longHeader = long.locator("header");
+  const shortHeader = short.locator("header");
+  const longMask = long.locator("[data-board-column-header-mask='true']");
+  await expect(longMask).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+  for (const offset of [160, "bottom"] as const) {
+    await board.evaluate((el, target) => {
+      el.scrollTop = target === "bottom" ? el.scrollHeight : target;
+    }, offset);
+    await expect(long.getByRole("heading", { name: "Not started" })).toBeInViewport({ ratio: 1 });
+    await expect(short.getByRole("heading", { name: "In progress" })).toBeInViewport({ ratio: 1 });
+    const longBox = (await longHeader.boundingBox())!;
+    const shortBox = (await shortHeader.boundingBox())!;
+    const boardBox = (await board.boundingBox())!;
+    expect(Math.abs(longBox.y - shortBox.y)).toBeLessThanOrEqual(1);
+    expect(longBox.y).toBeGreaterThanOrEqual(boardBox.y);
+  }
   await expect(page.getByRole("button", { name: "Add task to Not started" })).toBeInViewport({ ratio: 1 });
-  await expect(long.getByRole("heading", { name: "Not started" })).toBeInViewport({ ratio: 1 });
 
   const card = long.getByRole("article").last();
   const title = (await card.getByRole("button").textContent())!;
@@ -766,4 +784,96 @@ test("a task can go to Trash from the table, a card and the drawer, and Undo bri
   await expect(card).toHaveCount(0);
   await undo();
   await expect(card).toContainText(`${title} edited`);
+});
+
+test("tasks sync two-way between managed project folders, sidebar drag-and-drop and post-autosave assignment", async ({ page }) => {
+  await authenticate(page);
+  const suffix = Date.now();
+  const chibakoFolder = `Projects/Chibako ${suffix}`;
+  const aparadorFolder = `Projects/Aparador ${suffix}`;
+  const openPage = async (folder: string) => {
+    const response = await page.request.post("/api/task-projects", { data: { folder } });
+    expect(response.ok()).toBeTruthy();
+    return ((await response.json()).note as { id: string }).id;
+  };
+  const chibakoId = await openPage(chibakoFolder);
+  const aparadorId = await openPage(aparadorFolder);
+  expect((await page.request.post("/api/folders", { data: { path: `${aparadorFolder}/Tasks` } })).ok()).toBeTruthy();
+
+  // 1. Create a task from the Chibako task page -> lands in Projects/Chibako/Tasks.
+  await page.goto(`/app/note/${chibakoId}`);
+  const taskPageRegion = page.getByRole("region", { name: "Task page" });
+  await taskPageRegion.getByRole("button", { name: "New task" }).click();
+  const drawer = page.getByRole("dialog");
+  const title = `Sync item ${suffix}`;
+  await expect(drawer).toContainText(`Saves automatically as a note in ${chibakoFolder}/Tasks.`);
+  await drawer.getByLabel("Task title").fill(title);
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  await page.keyboard.press("Escape");
+
+  const createdTasks = (await (await page.request.get(`/api/tasks?project=${chibakoId}`)).json()).tasks as Array<{ id: string; title: string; folder: string }>;
+  const created = createdTasks.find((t) => t.title === title)!;
+  expect(created).toBeTruthy();
+  expect(created.folder).toBe(`${chibakoFolder}/Tasks`);
+
+  // 2. Drag it in the sidebar to Projects/Aparador/Tasks -> switches project assignment.
+  const sidebar = page.getByRole("navigation", { name: "Files and folders" });
+  const expand = async (name: string) => {
+    const button = sidebar.getByRole("button", { name, exact: true });
+    if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+  };
+  await expand("Projects");
+  await expand(`Chibako ${suffix}`);
+  const chibakoTasksRow = sidebar.locator(`[data-drop-folder="${chibakoFolder}/Tasks"]`);
+  await chibakoTasksRow.getByRole("button", { name: "Tasks", exact: true }).click();
+  await expand(`Aparador ${suffix}`);
+
+  const sourceRow = sidebar.getByRole("link", { name: title, exact: true })
+    .locator("xpath=ancestor::div[@data-drag-item='true'][1]");
+  const aparadorTasksRow = sidebar.locator(`[data-drop-folder="${aparadorFolder}/Tasks"]`);
+  await sourceRow.dragTo(aparadorTasksRow);
+
+  await expect.poll(async () => {
+    const { note } = await (await page.request.get(`/api/notes/${created.id}`)).json();
+    return { folder: note.folder, project: note.properties.task_project_id };
+  }).toEqual({ folder: `${aparadorFolder}/Tasks`, project: aparadorId });
+
+  // 3. Clear assignment from the Aparador task page -> returns to root Tasks/.
+  await page.goto(`/app/note/${aparadorId}`);
+  const aparadorRegion = page.getByRole("region", { name: "Task page" });
+  await expect(aparadorRegion).toContainText(title);
+  await aparadorRegion.getByRole("button", { name: title }).click();
+  const editDrawer = page.getByRole("dialog", { name: "Task", exact: true });
+  await editDrawer.getByRole("button", { name: "Move to…" }).click();
+  const moveDialog = page.getByRole("alertdialog", { name: "Move task" });
+  await moveDialog.getByLabel("Task page", { exact: true }).click();
+  await page.getByRole("option", { name: "No task page", exact: true }).click();
+  await moveDialog.getByRole("button", { name: "Move task" }).click();
+  await expect(editDrawer.getByRole("status")).toHaveText("Saved");
+  await page.keyboard.press("Escape");
+
+  await expect.poll(async () => {
+    const { note } = await (await page.request.get(`/api/notes/${created.id}`)).json();
+    return { folder: note.folder, project: note.properties.task_project_id ?? null };
+  }).toEqual({ folder: "Tasks", project: null });
+
+  // After reload, global Tasks view shows the same note exactly once.
+  await page.goto("/app/tasks?layout=table");
+  await page.reload();
+  await expect(page.getByTestId("tasks-table").getByRole("row").filter({ hasText: title })).toHaveCount(1);
+
+  // 4. Post-autosave project selection in the New task drawer relocates from root Tasks/ to the selected project's Tasks/.
+  const autosaveTitle = `Autosave move ${suffix}`;
+  await page.getByRole("button", { name: "New task" }).click();
+  const newDrawer = page.getByRole("dialog");
+  await expect(newDrawer).toContainText("Saves automatically as a note in Tasks.");
+  await newDrawer.getByLabel("Task title").fill(autosaveTitle);
+  await expect(newDrawer.getByRole("status")).toHaveText("Saved");
+  await chooseTaskOption(page, "Task page", `Chibako ${suffix} - Tasks`);
+  await expect(newDrawer.getByRole("status")).toHaveText("Saved");
+  await expect(newDrawer).toContainText(`Saves automatically as a note in ${chibakoFolder}/Tasks.`);
+  await page.keyboard.press("Escape");
+
+  const relocated = (await (await page.request.get(`/api/tasks?project=${chibakoId}`)).json()).tasks as Array<{ title: string; folder: string }>;
+  expect(relocated).toContainEqual(expect.objectContaining({ title: autosaveTitle, folder: `${chibakoFolder}/Tasks` }));
 });

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assertCollectionMember } from "../features/collections/collections";
-import { validateTaskProperties } from "../features/tasks/projects";
+import { applyTaskFolderAssignment, relocatedTaskFolder, validateTaskProperties } from "../features/tasks/projects";
 import { getDb, now, uid } from "./db";
 import { NoteInputError } from "./note-errors";
 import { ensureFolder, normalizeFolder } from "../features/organization/folders";
@@ -154,11 +154,14 @@ function createNoteRecord(input: CreateNoteInput): Note {
   const content = input.properties ? applyFrontmatter(input.content ?? "", input.properties) : input.content ?? "";
   const title = input.title?.trim() || suggestTitle(content) || "Untitled";
   const folder = normalizeFolder(input.folder ?? "");
-  ensureFolder(folder);
   const kind = input.kind ?? "note";
   const ts = now();
   const props = parseFrontmatter(content).props;
   validateTaskProperties(id, props);
+  if (String(props.type).toLowerCase() === "task" && getNoteByPath(folder, title)) {
+    throw new NoteInputError("A note with this name already exists in that folder.", 409);
+  }
+  ensureFolder(folder);
   db.prepare(`INSERT INTO notes (id, title, folder, content, kind, properties, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`).run(
     id, title, folder, content, kind, JSON.stringify(props), ts, ts
   );
@@ -226,19 +229,36 @@ function updateNoteRecord(id: string, input: UpdateNoteInput): Note | null {
 
   if (input.collection) assertCollectionMember(id,input.collection);
   const title = input.title?.trim() || existing.title;
-  const folder = normalizeFolder(input.folder ?? existing.folder);
+  let content = input.content ?? existing.content;
+  if (input.properties && Object.keys(input.properties).length > 0) {
+    content = applyFrontmatter(content, input.properties);
+  }
+  let props = parseFrontmatter(content).props;
+  const wasTask = String(existing.properties.type).toLowerCase() === "task";
+  const isTaskNow = String(props.type).toLowerCase() === "task";
+  const prevProjectId = typeof existing.properties.task_project_id === "string" ? existing.properties.task_project_id : null;
+  const nextProjectId = typeof props.task_project_id === "string" ? props.task_project_id : null;
+  let folder = normalizeFolder(input.folder ?? existing.folder);
+  const folderChanged = folder !== existing.folder;
+  const assignmentChanged = nextProjectId !== prevProjectId;
+  if (wasTask && isTaskNow && folderChanged && !assignmentChanged) {
+    const assigned = applyTaskFolderAssignment(content, props, folder);
+    if (assigned) {
+      content = assigned.content;
+      props = assigned.props;
+    }
+  }
+  validateTaskProperties(id, props, existing.properties);
+  if (wasTask && isTaskNow && assignmentChanged && !folderChanged) {
+    const relocated = relocatedTaskFolder(existing.folder, prevProjectId, nextProjectId);
+    if (relocated !== null) folder = normalizeFolder(relocated);
+  }
   const renamed = title !== existing.title || folder !== existing.folder;
   if (renamed && listNotes().some(n => n.id !== id && n.folder === folder && n.title === title)) {
     throw new NoteInputError("A note with this name already exists in that folder.", 409);
   }
   const before = renamed ? listReferenceNotes() : [];
   ensureFolder(folder);
-  let content = input.content ?? existing.content;
-  if (input.properties && Object.keys(input.properties).length > 0) {
-    content = applyFrontmatter(content, input.properties);
-  }
-  const props = parseFrontmatter(content).props;
-  validateTaskProperties(id, props, existing.properties);
   const kind = input.kind ?? existing.kind;
   const pinned = input.is_pinned ?? existing.is_pinned;
   const ts = now();

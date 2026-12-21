@@ -1,10 +1,10 @@
 import { getDb } from "../../lib/db";
-import type { NoteProperties } from "../../lib/markdown";
+import { applyFrontmatter, parseFrontmatter, type NoteProperties } from "../../lib/markdown";
 import { NoteInputError } from "../../lib/note-errors";
 import { isNoteDate } from "../calendar/note-dates";
 import { getPropertyDefs } from "../../lib/properties";
 import type { ProjectConfigInput } from "./project-config";
-import { DEFAULT_TASK_STATUSES, NO_TASK_PAGE, taskStatuses, type ProjectConfig } from "./workflow";
+import { DEFAULT_TASK_STATUSES, managedTaskFolder, NO_TASK_PAGE, projectFolderForManagedTaskFolder, ROOT_TASK_FOLDER, taskStatuses, type ProjectConfig } from "./workflow";
 
 export interface ProjectChoice extends ProjectConfig {
   id: string;
@@ -39,9 +39,53 @@ export function getProject(id: string): ProjectChoice | null {
   return row ? toChoice(row) : null;
 }
 
+function projectsInFolder(folder: string): ProjectChoice[] {
+  return (getDb().prepare(`${PROJECT_SELECT} AND n.folder = ? ORDER BY n.title, n.id`).all(folder) as ProjectRow[]).map(toChoice);
+}
+
 export function projectInFolder(folder: string): ProjectChoice | null {
-  const row = getDb().prepare(`${PROJECT_SELECT} AND n.folder = ? ORDER BY n.title, n.id LIMIT 1`).get(folder) as ProjectRow | undefined;
-  return row ? toChoice(row) : null;
+  return projectsInFolder(folder)[0] ?? null;
+}
+
+function projectFolderById(id: string): string | null {
+  const row = getDb().prepare(`SELECT n.folder FROM task_projects p JOIN notes n ON n.id = p.note_id WHERE p.note_id = ?`).get(id) as { folder: string } | undefined;
+  return row ? row.folder : null;
+}
+
+export function relocatedTaskFolder(currentFolder: string, previousProjectId: string | null, nextProjectId: string | null): string | null {
+  if (previousProjectId === nextProjectId) return null;
+  const prevFolder = previousProjectId ? projectFolderById(previousProjectId) : null;
+  const inManagedOrigin = currentFolder === ROOT_TASK_FOLDER
+    || (prevFolder !== null && currentFolder === managedTaskFolder({ folder: prevFolder }));
+  if (!inManagedOrigin) return null;
+  return managedTaskFolder(nextProjectId ? getProject(nextProjectId) : null);
+}
+
+export type TaskFolderTarget = { matched: false } | { matched: true; projectId: string | null };
+
+export function taskFolderAssignment(folder: string): TaskFolderTarget {
+  if (folder === ROOT_TASK_FOLDER) return { matched: true, projectId: null };
+  const parent = projectFolderForManagedTaskFolder(folder);
+  if (!parent) return { matched: false };
+  const matches = projectsInFolder(parent);
+  if (matches.length > 1) {
+    throw new NoteInputError("Multiple task pages exist in this folder. Move or remove extra task pages before moving tasks here.", 409);
+  }
+  return matches[0] ? { matched: true, projectId: matches[0].id } : { matched: false };
+}
+
+export function applyTaskFolderAssignment(
+  content: string,
+  props: NoteProperties,
+  targetFolder: string,
+): { content: string; props: NoteProperties } | null {
+  if (String(props.type).toLowerCase() !== "task") return null;
+  const target = taskFolderAssignment(targetFolder);
+  if (!target.matched) return null;
+  const currentProjectId = typeof props.task_project_id === "string" ? props.task_project_id : null;
+  if (currentProjectId === target.projectId) return null;
+  const nextContent = applyFrontmatter(content, { task_project_id: target.projectId });
+  return { content: nextContent, props: parseFrontmatter(nextContent).props };
 }
 
 export function isProject(id: string): boolean {

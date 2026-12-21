@@ -37,6 +37,10 @@ Every note belongs to one layer, recorded in the "layer" property:
   Saved views organize those same notes. Changing a view never copies notes.
 - Project tasks share their project workflow regardless of physical folder.
   Folder and note-local definitions cannot override project task fields.
+  New tasks default to the task page's direct Tasks/ subfolder (or root Tasks/
+  when unassigned); reassigning a task in a managed folder relocates it, and
+  moving a task note into a task page's Tasks/ folder or root Tasks/ updates
+  its assignment while preserving manually filed locations.
 - layer (raw/wiki/output): which layer the note belongs to, as described above.
 - type (entity/concept/comparison/query/summary/guide/task): what the note is; "task" marks a task shown on the Tasks page and calendar.
 - New project task statuses start with Not started/In progress/Done and can be

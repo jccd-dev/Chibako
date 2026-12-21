@@ -32,12 +32,56 @@ export function serializeFrontmatter(props: NoteProperties): string {
 
 /** Merge a partial prop map into a note's content, returning the new content. `null` removes a key. */
 export function applyFrontmatter(content: string, patch: Record<string, PropValue | null>): string {
-  const { props, body } = parseFrontmatter(content);
-  for (const [key, value] of Object.entries(patch)) {
-    if (value === null) delete props[key];
-    else props[key] = value;
+  const entries = Object.entries(patch);
+  if (!entries.length) return content;
+  const match = content.match(/^---(\r?\n)([\s\S]*?)\r?\n---(\r?\n|$)/);
+  if (!match) {
+    const props: NoteProperties = {};
+    for (const [key, value] of entries) {
+      if (value !== null) props[key] = value;
+    }
+    return serializeFrontmatter(props) + content;
   }
-  return serializeFrontmatter(props) + body;
+  const [, eol, raw, tail] = match;
+  const next: string[] = [];
+  const handled = new Set<string>();
+  let skippingBlock = false;
+  let pendingTrivia: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (skippingBlock) {
+      if (!line.trim() || /^\s*#/.test(line)) {
+        pendingTrivia.push(line);
+        continue;
+      }
+      if (/^\s+\S/.test(line)) {
+        pendingTrivia = [];
+        continue;
+      }
+      next.push(...pendingTrivia);
+      pendingTrivia = [];
+      skippingBlock = false;
+    }
+    const kv = line.match(/^([^\s:#][^:]*?)\s*:\s*(.*)$/);
+    if (kv) {
+      const key = unquote(kv[1].trim());
+      if (Object.prototype.hasOwnProperty.call(patch, key)) {
+        skippingBlock = true;
+        if (!handled.has(key)) {
+          handled.add(key);
+          const value = patch[key];
+          if (value !== null) next.push(...serializeYamlEntry(key, value));
+        }
+        continue;
+      }
+    }
+    next.push(line);
+  }
+  if (pendingTrivia.length) next.push(...pendingTrivia);
+  for (const [key, value] of entries) {
+    if (!handled.has(key) && value !== null) next.push(...serializeYamlEntry(key, value));
+  }
+  const body = content.slice(match[0].length);
+  return next.length ? `---${eol}${next.join(eol)}${eol}---${tail}${body}` : body;
 }
 
 // -- minimal YAML subset (scalars, quoted strings, `- item` lists, comments) --
@@ -57,7 +101,7 @@ function parseYamlSubset(raw: string): NoteProperties {
     }
     const kv = line.match(/^([^\s:#][^:]*?)\s*:\s*(.*)$/);
     if (!kv) continue;
-    currentKey = kv[1].trim().replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1");
+    currentKey = unquote(kv[1].trim());
     if (!currentKey) { currentKey = null; continue; }
     const value = kv[2].trim();
     if (value === "") { props[currentKey] = ""; continue; } // may become a list
@@ -67,7 +111,7 @@ function parseYamlSubset(raw: string): NoteProperties {
 }
 
 function coerceScalar(value: string): PropValue {
-  if (/^".*"$/s.test(value) || /^'.*'$/s.test(value)) return value.slice(1, -1);
+  if (/^".*"$/s.test(value) || /^'.*'$/s.test(value)) return unquote(value);
   if (value === "true") return true;
   if (value === "false") return false;
   if (value === "null" || value === "~") return "";
@@ -75,23 +119,24 @@ function coerceScalar(value: string): PropValue {
   return value;
 }
 
-const unquote = (value: string): string =>
-  /^".*"$/s.test(value) || /^'.*'$/s.test(value) ? value.slice(1, -1) : value;
+function unquote(value: string): string {
+  if (/^".*"$/s.test(value)) return value.slice(1, -1).replace(/\\(["\\])/g, "$1");
+  if (/^'.*'$/s.test(value)) return value.slice(1, -1).replace(/''/g, "'");
+  return value;
+}
+
+function serializeYamlEntry(key: string, value: PropValue): string[] {
+  if (Array.isArray(value)) return [`${yamlKey(key)}:`, ...value.map((item) => `  - ${yamlScalar(String(item))}`)];
+  if (typeof value === "object" && value !== null) return [`${yamlKey(key)}: ${yamlScalar(JSON.stringify(value))}`];
+  if (typeof value === "boolean" || typeof value === "number") return [`${yamlKey(key)}: ${String(value)}`];
+  return [`${yamlKey(key)}: ${yamlScalar(String(value))}`];
+}
 
 function serializeYamlSubset(props: NoteProperties): string[] {
   const lines: string[] = [];
   for (const [key, value] of Object.entries(props)) {
     if (value === undefined) continue;
-    if (Array.isArray(value)) {
-      lines.push(`${yamlKey(key)}:`);
-      for (const item of value) lines.push(`  - ${yamlScalar(String(item))}`);
-    } else if (typeof value === "object" && value !== null) {
-      lines.push(`${yamlKey(key)}: ${yamlScalar(JSON.stringify(value))}`);
-    } else if (typeof value === "boolean" || typeof value === "number") {
-      lines.push(`${yamlKey(key)}: ${String(value)}`);
-    } else {
-      lines.push(`${yamlKey(key)}: ${yamlScalar(String(value))}`);
-    }
+    lines.push(...serializeYamlEntry(key, value));
   }
   return lines;
 }

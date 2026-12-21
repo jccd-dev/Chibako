@@ -145,10 +145,18 @@ export function createEditorSessionController(
       }
 
       if (saveVersion !== version) continue;
-      if (current && patch.content === undefined && updated.content_revision !== current.content_revision) {
-        if (pending.content === undefined) document = { ...document, note: updated, content: updated.content };
+      const syncedFolder = pending.folder === undefined ? updated.folder : document.folder;
+      const serverRewroteContent = current !== null && (
+        patch.content === undefined
+          ? updated.content_revision !== current.content_revision
+          : updated.content !== full.content
+      );
+      if (serverRewroteContent && pending.content !== undefined) {
+        document = { ...document, folder: syncedFolder };
       } else {
-        document = { ...document, note: updated };
+        document = pending.content === undefined
+          ? { ...document, note: updated, folder: syncedFolder, content: updated.content }
+          : { ...document, note: updated, folder: syncedFolder };
       }
       dirty = Object.keys(pending).length > 0;
       setSaveState(dirty ? "unsaved" : "saved");

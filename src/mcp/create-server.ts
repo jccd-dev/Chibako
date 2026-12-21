@@ -433,7 +433,7 @@ if (authorized(["notes:read"])) {
 
 if (authorized(["notes:write"])) {
   server.registerTool("create_task", {
-    title: "Create task", description: "Create a task in Tasks/ by default. Omit project_id for no task page. Status defaults to the first workflow choice.",
+    title: "Create task", description: "Create a task in its task page's Tasks/ folder by default, or root Tasks/ with no task page (folder overrides). Omit project_id for no task page. Status defaults to the first workflow choice.",
     inputSchema: z.object({ title: label, folder: z.string().max(512).optional(), ...changes, project_id: taskId.nullable().optional() }).strict(), annotations: MUTATING,
   }, (args) => taskResult(() => saveTask(args)));
 
@@ -443,7 +443,7 @@ if (authorized(["notes:write"])) {
   }, (args) => taskResult(() => saveTask(args)));
 
   server.registerTool("move_task", {
-    title: "Move task", description: "Reassign a task by project_id (null for no task page), keeping the note in its current folder. Supply a compatible status and destination fields when needed. Null clears an incompatible field.",
+    title: "Move task", description: "Reassign a task by project_id (null for no task page). Relocates tasks in root Tasks/ or their previous task page's Tasks/ folder to the destination folder, preserving manually filed locations. Supply a compatible status and destination fields when needed. Null clears an incompatible field.",
     inputSchema: z.object({ ...revision, project_id: taskId.nullable(), status: changes.status, fields: changes.fields }).strict(),
     annotations: MUTATING,
   }, (args) => taskResult(() => saveTask(args)));

@@ -3,6 +3,7 @@ import { getDb, now } from "../../lib/db";
 import { NoteInputError } from "../../lib/note-errors";
 import { deleteNote, getNote, purgeNote, restoreNote } from "../../lib/notes";
 import { listReferenceNotes, rewriteWikilinkReferences } from "../notes/rewrite-wikilink-references";
+import { applyTaskFolderAssignment, validateTaskProperties } from "../tasks/projects";
 import { ensureFolder, normalizeFolder } from "./folders";
 
 const ids = z.array(z.string().min(1)).min(1).refine(
@@ -36,15 +37,21 @@ export function organizeNotes(input: NoteBatchInput): void {
       if (!moved.length) return;
       const before = listReferenceNotes();
       const titles = new Set(before.filter(note => note.folder === folder).map(note => note.title));
-      for (const note of moved) {
+      const updates = moved.map((note) => {
         if (titles.has(note.title)) throw new NoteInputError("A note with this name already exists in that folder.", 409);
         titles.add(note.title);
-      }
+        const assigned = applyTaskFolderAssignment(note.content, note.properties, folder);
+        if (assigned) validateTaskProperties(note.id, assigned.props, note.properties);
+        return { note, assigned };
+      });
       ensureFolder(folder);
       const move = db.prepare("UPDATE notes SET folder = ?, updated_at = ? WHERE id = ?");
+      const moveAssigned = db.prepare("UPDATE notes SET folder = ?, content = ?, properties = ?, updated_at = ? WHERE id = ?");
       const moveFts = db.prepare("UPDATE notes_fts SET folder = ? WHERE id = ?");
-      for (const note of moved) {
-        move.run(folder, now(), note.id);
+      const ts = now();
+      for (const { note, assigned } of updates) {
+        if (assigned) moveAssigned.run(folder, assigned.content, JSON.stringify(assigned.props), ts, note.id);
+        else move.run(folder, ts, note.id);
         moveFts.run(folder, note.id);
       }
       // Resolve every Wikilink against the original identities, then rebuild once.
