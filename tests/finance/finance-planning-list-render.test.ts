@@ -38,17 +38,52 @@ test("the Plans section starts collapsed with a status line and keeps Add plan r
 });
 
 test("one Plans list shows each schedule once with overdue counts, one-offs and contextual review", () => {
-  const html = renderToStaticMarkup(createElement(FinancePlanningItems, { list, busy: false, onAdd: () => undefined, onOpen: () => undefined }));
+  const html = renderToStaticMarkup(createElement(FinancePlanningItems, { list, busy: false, asOf: "2026-12-21", onAdd: () => undefined, onOpen: () => undefined }));
   assert.equal((html.match(/>TEST subscription</g) ?? []).length, 1);
   assert.match(html, /3 payments overdue/);
   assert.match(html, /Review 3 due payments/);
   assert.match(html, /One-time/);
   assert.match(html, /Recorded/);
   assert.match(html, /Needs attention/);
-  assert.match(html, /aria-label="Expense plans"/);
+  assert.match(html, /aria-label="Overdue plans"/);
+  assert.match(html, /aria-label="Ended and recorded plans"/);
   assert.doesNotMatch(html, /aria-label="Income plans"/);
   assert.match(html, /−PHP 1,122\.00/);
   assert.doesNotMatch(html, /Planned activity and occurrences|Schedule status|Plan status|Refresh due occurrences/);
+});
+
+test("Plans groups active rows by overdue month, this month, future months, paused and ended", () => {
+  const base: PlanningItem = { ...item, overdue_count: 0, due_today_count: 0, manual_due_count: 0, pending_count: 0, status: "upcoming" };
+  const items: PlanningItem[] = [
+    { ...base, id: "prior-overdue", title: "Prior month bill", next_due_date: "2026-11-28", status: "overdue", overdue_count: 1, manual_due_count: 1 },
+    { ...base, id: "this-month-late", title: "Early Dec bill", next_due_date: "2026-12-05", status: "overdue", overdue_count: 1, manual_due_count: 1 },
+    { ...base, id: "this-month-upcoming", title: "Late Dec salary", type: "income", next_due_date: "2026-12-28", status: "upcoming" },
+    { ...base, id: "next-month", title: "Jan internet", next_due_date: "2027-01-15", status: "upcoming" },
+    { ...base, id: "paused-overdue", title: "Paused gym", paused: true, next_due_date: "2026-11-01", status: "paused", overdue_count: 2, manual_due_count: 2 },
+    { ...base, id: "paused-clean", title: "Paused streaming", paused: true, next_due_date: null, status: "paused" },
+    { ...base, kind: "one-time", id: "ended", title: "Done one-time", interval_count: null, interval_unit: null, next_due_date: null, status: "recorded" },
+  ];
+  const html = renderToStaticMarkup(createElement(FinancePlanningItems, {
+    list: { ...list, page: { items, total: items.length, limit: 25, offset: 0 } },
+    busy: false, asOf: "2026-12-21", onAdd: () => undefined, onOpen: () => undefined,
+  }));
+  const overduePos = html.indexOf('aria-label="Overdue plans"');
+  const decPos = html.indexOf('aria-label="December 2026 · This month plans"');
+  const janPos = html.indexOf('aria-label="January 2027 plans"');
+  const pausedPos = html.indexOf('aria-label="Paused plans"');
+  const endedPos = html.indexOf('aria-label="Ended and recorded plans"');
+  assert.ok(overduePos >= 0 && overduePos < decPos && decPos < janPos && janPos < pausedPos && pausedPos < endedPos);
+  assert.ok(html.indexOf("Prior month bill") > overduePos && html.indexOf("Prior month bill") < decPos);
+  assert.ok(html.indexOf("Early Dec bill") > decPos && html.indexOf("Early Dec bill") < janPos);
+  assert.ok(html.indexOf("Late Dec salary") > decPos && html.indexOf("Late Dec salary") < janPos);
+  assert.ok(html.indexOf("Jan internet") > janPos && html.indexOf("Jan internet") < pausedPos);
+  assert.match(html, /bg-warning/);
+  assert.match(html, /bg-warning\/15 text-warning/);
+  assert.match(html, /dark:bg-warning\/15/);
+  assert.match(html, /aria-label="Paused plans"[^>]*border-t/);
+  assert.match(html, /2 overdue payments still need review/);
+  assert.doesNotMatch(html, /Next due November 1, 2026/);
+  assert.match(html, /\+PHP 1,122\.00/);
 });
 
 test("a filtered empty state lets people find other plans without showing a duplicate queue", () => {

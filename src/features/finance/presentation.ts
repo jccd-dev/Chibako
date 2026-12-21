@@ -62,7 +62,7 @@ export function localCalendarDate(): string {
 
 /** Money-in / money-out color identity shared by transaction, plan and obligation rows. */
 export const flowTone = { in: "text-success", out: "text-destructive", neutral: "text-muted-foreground" };
-export const flowTile = { in: "bg-success/15 text-success", out: "bg-destructive/15 text-destructive", neutral: "bg-muted text-muted-foreground" };
+export const flowTile = { in: "bg-success/15 text-success", out: "bg-destructive/15 text-destructive", neutral: "bg-muted text-muted-foreground", paused: "bg-warning/15 text-warning" };
 
 export const financeSheet = "data-[side=right]:w-full gap-0 overflow-y-auto p-0 text-sm data-[side=right]:sm:max-w-md transition-none data-starting-style:translate-x-0 data-ending-style:translate-x-0";
 

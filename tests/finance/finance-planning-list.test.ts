@@ -90,9 +90,27 @@ test("paused manual dues and manually reverted automatic occurrences still need 
   const attention = listPlanning(owner, { as_of, filter: "attention" });
   assert.equal(attention.total, 2);
   assert.equal(attention.items.find(row => row.id === paused.id)?.status, "paused");
+  assert.equal(attention.items.find(row => row.id === paused.id)?.next_due_date, null);
   assert.equal(attention.items.find(row => row.id === automatic.id)?.manual_due_count, 1);
   assert.deepEqual(listPlanning(owner, { as_of, filter: "paused" }).items.map(row => row.id), [paused.id]);
   assert.equal(listPlanning(owner, { as_of, filter: "income" }).total, 0);
+});
+
+test("ordering puts active dated first, then paused by overdue count, then terminal items", () => {
+  const cash = account();
+  const ended = oneTime(cash.id, as_of, "Alpha ended");
+  cancelPlan(owner, ended.id, { request_id: randomUUID(), version: ended.version });
+  const pausedQuiet = schedule(cash.id, { text: "Alpha paused", paused: true, start_date: "2026-01-01" });
+  const pausedOverdue = schedule(cash.id, { text: "Zebra paused", start_date: "2026-02-14" });
+  catchUpPlans(owner, { request_id: randomUUID(), through_date: "2026-02-14" });
+  pauseSchedule(owner, pausedOverdue.id, { request_id: randomUUID(), version: pausedOverdue.version, as_of });
+  const upcoming = oneTime(cash.id, "2026-03-01", "Beta upcoming");
+  const page = listPlanning(owner, { as_of });
+  assert.deepEqual(page.items.map(row => row.id), [upcoming.id, pausedOverdue.id, pausedQuiet.id, ended.id]);
+  assert.equal(page.items[1].next_due_date, null);
+  assert.equal(page.items[1].overdue_count, 1);
+  assert.equal(page.items[2].next_due_date, null);
+  assert.equal(page.items[2].overdue_count, 0);
 });
 
 test("all preserves terminal one-offs and ended schedules without counting their history as pending", () => {

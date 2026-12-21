@@ -90,9 +90,11 @@ test("pause retains pending review; resume skips paused dates and defaults to th
   const row = schedule(cash.id, { start_date: `${year - 1}-01-31`, end_date: null });
   catchup(today);
   const before = listPlans(owner, { schedule_id: row.id }).total;
+  const dueOrOverdue = listPlans(owner, { schedule_id: row.id, date_to: today }).total;
   const paused = pauseSchedule(owner, row.id, action()).schedule;
   catchup(`${year + 2}-12-31`);
-  assert.equal(listPlans(owner, { schedule_id: row.id }).total, before);
+  assert.equal(paused.next_due_date, null);
+  assert.equal(listPlans(owner, { schedule_id: row.id }).total, dueOrOverdue);
   const resumed = resumeSchedule(owner, row.id, action(paused.version)).schedule;
   assert.equal(resumed.paused, false); assert.ok(resumed.next_due_date! > today);
   catchup(today);
@@ -103,6 +105,55 @@ test("pause retains pending review; resume skips paused dates and defaults to th
   pauseSchedule(owner, row.id, action(resumed.version));
   catchUpPlans(owner, { request_id: randomUUID(), through_date: "2026-10-04" });
   assert.equal(listPlans(owner, { schedule_id: localDaily.id }).plans[0].due_date, "2026-10-05", "owner-local catch-up creates the next occurrence after resume");
+});
+
+test("pause cancels future un-due occurrences, clears next_due_date, hides paused cancels from history, and keeps due/overdue review", () => {
+  const cash = account();
+  const row = schedule(cash.id, { interval_unit: "month", start_date: "2026-01-15", end_date: "2026-06-15" });
+  catchup("2026-04-15");
+  const created = listPlans(owner, { schedule_id: row.id }).plans;
+  assert.deepEqual(created.map(p => p.due_date), ["2026-01-15", "2026-02-15", "2026-03-15", "2026-04-15", "2026-05-15"]);
+  const paused = pauseSchedule(owner, row.id, { ...action(row.version), as_of: "2026-03-15" }).schedule;
+  assert.equal(paused.paused, true);
+  assert.equal(paused.next_due_date, null);
+  assert.equal(getSchedule(owner, row.id).next_due_date, null);
+  assert.deepEqual(listPlans(owner, { schedule_id: row.id }).plans.map(p => p.due_date), ["2026-01-15", "2026-02-15", "2026-03-15"]);
+  assert.deepEqual(listPlans(owner, { schedule_id: row.id, status: "all" }).plans.map(p => p.due_date), ["2026-01-15", "2026-02-15", "2026-03-15"]);
+  assert.equal(getPlan(owner, created[3].id).status, "cancelled");
+  assert.equal(getPlan(owner, created[4].id).status, "cancelled");
+  assert.deepEqual(listPlans(owner, { schedule_id: row.id, status: "cancelled" }).plans.map(p => p.due_date), ["2026-04-15", "2026-05-15"]);
+});
+
+test("resume_date re-anchors cadence, enforces conflicts and end_date, and preserves lifetime caps", () => {
+  const cash = account();
+  const capped = schedule(cash.id, { interval_unit: "month", start_date: "2026-01-15", end_date: "2026-06-15", max_occurrences: 3 });
+  catchup("2026-02-15");
+  const initial = listPlans(owner, { schedule_id: capped.id }).plans;
+  postPlan(owner, initial[0].id, { ...action(initial[0].version), account_id: cash.id, amount: "12", transaction_date: "2026-01-15" });
+  const paused = pauseSchedule(owner, capped.id, { ...action(capped.version), as_of: "2026-01-20" }).schedule;
+  assert.equal(paused.next_due_date, null);
+  assert.deepEqual(listPlans(owner, { schedule_id: capped.id }).plans, []);
+  assert.throws(() => resumeSchedule(owner, capped.id, { ...action(paused.version), resume_after: "2026-04-01", resume_date: "2026-04-10" }), { status: 400 });
+  assert.throws(() => resumeSchedule(owner, capped.id, { ...action(paused.version), resume_date: "2026-06-16" }), { status: 400 });
+  assert.throws(() => resumeSchedule(owner, capped.id, { ...action(paused.version), resume_date: "2026-01-15" }), { code: "occurrence_conflict" });
+  const resumed = resumeSchedule(owner, capped.id, { ...action(paused.version), resume_date: "2026-02-15" }).schedule;
+  assert.equal(resumed.paused, false);
+  assert.equal(resumed.start_date, "2026-02-15");
+  assert.equal(resumed.next_due_date, "2026-02-15");
+  catchup("2026-06-15");
+  const after = listPlans(owner, { schedule_id: capped.id }).plans;
+  assert.deepEqual(after.map(p => p.due_date), ["2026-02-15", "2026-03-15"]);
+  assert.equal(listPlans(owner, { schedule_id: capped.id, status: "all" }).total, 3);
+  assert.equal(listPlans(owner, { schedule_id: capped.id, status: "cancelled" }).total, 0);
+
+  const limited = schedule(cash.id, { interval_unit: "month", start_date: "2026-01-10", end_date: null, total_limit: "24" });
+  catchup("2026-02-10");
+  const limPlans = listPlans(owner, { schedule_id: limited.id }).plans;
+  postPlan(owner, limPlans[0].id, { ...action(limPlans[0].version), account_id: cash.id, amount: "12", transaction_date: "2026-01-10" });
+  skipPlans(owner, { request_id: randomUUID(), plans: [{ id: limPlans[1].id, version: limPlans[1].version }] });
+  const limPaused = pauseSchedule(owner, limited.id, { ...action(limited.version), as_of: "2026-02-15" }).schedule;
+  assert.throws(() => resumeSchedule(owner, limited.id, { ...action(limPaused.version), resume_date: "2026-02-10" }), { code: "occurrence_conflict" });
+  assert.throws(() => resumeSchedule(owner, limited.id, { ...action(limPaused.version), resume_date: "2026-04-10" }), { status: 400 });
 });
 
 test("one and future edits preserve posted history, bulk skip is atomic, occurrence posts once and corrections retain linkage", () => {

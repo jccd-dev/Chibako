@@ -17,7 +17,7 @@ const selection = `SELECT p.*, a.name AS account_name, c.name AS category_name, 
   LEFT JOIN finance_transactions t ON t.id = p.transaction_id AND p.status = 'satisfied' LEFT JOIN finance_accounts ta ON ta.id = t.account_id`;
 type PlanRow = Omit<FinancePlan, "currency" | "tag_ids" | "handling"> & {
   automatic_eligible: number; text: string; tag_ids: string; created_at: number; updated_at: number; schedule_generation: number | null;
-  cancel_reason: "skipped" | "boundary" | "cadence" | null;
+  cancel_reason: "skipped" | "boundary" | "cadence" | "paused" | null;
 };
 function fromRow(row: PlanRow, details: boolean): FinancePlan {
   const { text, tag_ids, created_at, updated_at, ...compact } = row;
@@ -56,6 +56,7 @@ export function listPlans(actor: FinanceActor, input: unknown = {}): PlanPage {
   const query = parseFinance(listPlansSchema, input), clauses: string[] = [], values: (string | number)[] = [];
   for (const key of ["type", "account_id", "schedule_id"] as const) if (query[key]) { clauses.push(`p.${key} = ?`); values.push(query[key]!); }
   if (query.status !== "all") { clauses.push("p.status = ?"); values.push(query.status); }
+  else if (query.schedule_id) { clauses.push("COALESCE(p.cancel_reason, '') <> 'paused'"); }
   if (query.date_from) { clauses.push("p.due_date >= ?"); values.push(query.date_from); }
   if (query.date_to) { clauses.push("p.due_date <= ?"); values.push(query.date_to); }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", db = getDb();
