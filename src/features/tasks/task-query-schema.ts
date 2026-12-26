@@ -10,4 +10,5 @@ export const taskFilterSchema = z.object({
   folder: z.string().max(512).optional(),
   status: list.optional(),
   priority: list.optional(),
+  completed: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
 });

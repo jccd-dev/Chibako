@@ -373,23 +373,11 @@ textarea.font-mono { font-family: var(--font-mono); }
 .wt-editor .raw-html.ProseMirror-selectednode { outline: 2px solid var(--ring); }
 
 /* ---- graph view ---- */
-.graph-root circle.node,
-.graph-root line.link,
-.graph-root text.label {
-  transition: opacity 0.25s ease, stroke 0.2s ease, stroke-width 0.2s ease;
-}
-.graph-root text.label {
-  font-size: calc(11px / var(--graph-k, 1));
-  fill: var(--foreground);
-  stroke: var(--background);
-  stroke-width: calc(3px / var(--graph-k, 1));
-  stroke-linejoin: round;
-  paint-order: stroke;
+.graph-root g.graph-base {
+  transition: opacity 0.18s cubic-bezier(0.23, 1, 0.32, 1);
 }
 @media (prefers-reduced-motion: reduce) {
-  .graph-root circle.node,
-  .graph-root line.link,
-  .graph-root text.label {
+  .graph-root g.graph-base {
     transition: none;
   }
 }

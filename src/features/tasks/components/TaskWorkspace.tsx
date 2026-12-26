@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
+  IconCircleCheck,
   IconExternalLink,
   IconLayoutKanban,
   IconLayoutRows,
@@ -70,6 +71,7 @@ export interface WorkspaceFilters {
   sort: NonNullable<TaskQuery["sort"]>;
   dir: "asc" | "desc";
   layout: "table" | "board";
+  showCompleted?: boolean;
 }
 
 export interface BoardColumn {
@@ -106,6 +108,7 @@ export interface WorkspaceContext {
   projectLabel: (id: string | null) => string;
   showProject: boolean;
   showHeaderCounts: boolean;
+  showCompleted: boolean;
   columns: BoardColumn[];
   canReorderColumns: boolean;
   reorderingColumns: boolean;
@@ -134,6 +137,7 @@ export function tasksPageUrl(
   if (filters.priority.length) params.set("priority", filters.priority.join(","));
   if (filters.sort !== "title") params.set("sort", filters.sort);
   if (filters.dir !== "asc") params.set("dir", filters.dir);
+  if (!base.project && filters.showCompleted) params.set("completed", "1");
   if (filters.layout !== "table") params.set("layout", filters.layout);
   else if (grouped) params.set("grouped", "1");
   const query = params.toString();
@@ -174,6 +178,7 @@ export function TaskWorkspace({
 }) {
   const router = useRouter();
   const isTasksPage = pageMode || Boolean(nav);
+  const supportsCompletedToggle = pageMode && !base.project;
   const storageKey = useMemo(
     () => workspaceStorageKey({ view: base.view, project: base.project, embedded: embedded || !isTasksPage }),
     [base.view, base.project, embedded, isTasksPage],
@@ -243,6 +248,7 @@ export function TaskWorkspace({
     priority: initial.priority,
     sort: initial.sort,
     dir: initial.dir,
+    completed: Boolean(initial.showCompleted),
     layout: explicitLayout ? initial.layout : "",
     grouped: explicitGrouped ? initialGrouped : "",
   });
@@ -314,6 +320,7 @@ export function TaskWorkspace({
     return [...groupCols, { label: "Other", group: null, tone: "slate" }];
   }, [base.project, project, defs, groupOrder, inbox]);
 
+  const effectiveShowCompleted = supportsCompletedToggle ? Boolean(filters.showCompleted) : true;
   const params: TaskParams = useMemo(() => ({
     view: base.view,
     project: base.project,
@@ -322,7 +329,8 @@ export function TaskWorkspace({
     dir: filters.dir,
     status: filters.layout === "table" && filters.status.length ? filters.status.join(",") : undefined,
     priority: filters.layout === "table" && filters.priority.length ? filters.priority.join(",") : undefined,
-  }), [base.view, base.project, filters.layout, filters.folder, filters.sort, filters.dir, filters.status, filters.priority]);
+    completed: supportsCompletedToggle && !effectiveShowCompleted ? "false" : undefined,
+  }), [base.view, base.project, filters.layout, filters.folder, filters.sort, filters.dir, filters.status, filters.priority, supportsCompletedToggle, effectiveShowCompleted]);
 
   // Single authoritative counts query shared by header summary, board, and table.
   const summary = useTaskResults(params, 1, refreshKey, true);
@@ -370,9 +378,15 @@ export function TaskWorkspace({
   }, [create]);
 
   const resetFilters = useCallback(
-    () => update({ folder: "", status: [], priority: [], sort: "title", dir: "asc" }),
+    () => update({ folder: "", status: [], priority: [], sort: "title", dir: "asc", showCompleted: false }),
     [update],
   );
+  const showCompletedRef = useRef(effectiveShowCompleted);
+  const updateRef = useRef(update);
+  useEffect(() => {
+    showCompletedRef.current = effectiveShowCompleted;
+    updateRef.current = update;
+  }, [effectiveShowCompleted, update]);
 
   useEffect(() => {
     if (!pageMode || base.project || base.view !== "all") return;
@@ -416,6 +430,14 @@ export function TaskWorkspace({
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not change the status.");
       ok = true;
+      if (supportsCompletedToggle && !showCompletedRef.current && group === "done") {
+        toast(`Marked as ${status}`, {
+          action: {
+            label: "Show completed",
+            onClick: () => updateRef.current({ showCompleted: true }),
+          },
+        });
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not change the status.");
     } finally {
@@ -439,7 +461,7 @@ export function TaskWorkspace({
         return next;
       });
     }
-  }, [base.project, statusesOf]);
+  }, [base.project, statusesOf, supportsCompletedToggle]);
 
   const moveToColumn = useCallback((task: TaskResult, { column, label }: BoardColumn) => {
     if (!column) return;
@@ -555,6 +577,7 @@ export function TaskWorkspace({
     projectLabel,
     showProject: !base.project && base.view !== "inbox",
     showHeaderCounts,
+    showCompleted: effectiveShowCompleted,
     columns,
     canReorderColumns: true,
     reorderingColumns,
@@ -580,7 +603,8 @@ export function TaskWorkspace({
   const scopeUrl = (queryString: string) => {
     // Always explicit, so the next scope keeps this layout instead of restoring its own saved one.
     const layout = filters.layout === "board" ? "layout=board" : `layout=table&grouped=${effectiveGrouped ? 1 : 0}`;
-    return `/app/tasks${queryString}${queryString ? "&" : "?"}${layout}`;
+    const completed = !queryString.startsWith("?project=") && filters.showCompleted ? "&completed=1" : "";
+    return `/app/tasks${queryString}${queryString ? "&" : "?"}${layout}${completed}`;
   };
 
   const statusToneForFilter = useCallback((option: string): PastelTone => {
@@ -705,6 +729,19 @@ export function TaskWorkspace({
               />
             )}
 
+            {supportsCompletedToggle && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-pressed={effectiveShowCompleted}
+                onClick={() => update({ showCompleted: !effectiveShowCompleted })}
+                className={cn(TOOLBAR_CONTROL, effectiveShowCompleted && TOOLBAR_CONTROL_ACTIVE)}
+              >
+                <IconCircleCheck className="size-3.5" aria-hidden="true" />
+                <span>Show completed</span>
+              </Button>
+            )}
             {filters.layout === "table" ? (
               <Button
                 type="button"

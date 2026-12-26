@@ -12,7 +12,7 @@ const one = (value: Param) => typeof value === "string" ? value : undefined;
 const oneOf = <T extends string>(value: Param, options: readonly T[], fallback: T) => options.find((o) => o === one(value)) ?? fallback;
 
 export default async function TasksPage({ searchParams }: {
-  searchParams: Promise<Record<"view" | "project" | "folder" | "status" | "priority" | "sort" | "dir" | "layout" | "grouped", Param>>;
+  searchParams: Promise<Record<"view" | "project" | "folder" | "status" | "priority" | "sort" | "dir" | "layout" | "grouped" | "completed", Param>>;
 }) {
   await requireAuth();
   const query = await searchParams;
@@ -24,6 +24,7 @@ export default async function TasksPage({ searchParams }: {
   const layout = oneOf(query.layout, ["table", "board"] as const, "table");
   const explicitGrouped = one(query.grouped) === "1" || one(query.grouped) === "0";
   const grouped = one(query.grouped) === "1";
+  const showCompleted = !project && one(query.completed) === "1";
   const options = (name: string) => defs.find((def) => def.name === name && def.type === "select")?.options ?? [];
   const statusOptions = statusFilterOptions(project, defs, view !== "inbox");
 
@@ -45,6 +46,7 @@ export default async function TasksPage({ searchParams }: {
         sort: oneOf(query.sort, TASK_SORTS, "title"),
         dir: oneOf(query.dir, ["asc", "desc"] as const, "asc"),
         layout,
+        showCompleted,
       }}
     />
   );

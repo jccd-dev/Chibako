@@ -8,6 +8,15 @@ import { toast } from "sonner";
 import { IconCalendarMonth, IconChartPie, IconChecklist, IconCreditCard, IconDotsVertical, IconFold, IconFolderPlus, IconHistory, IconLayoutDashboard, IconTags, IconUpload, IconWallet } from "@tabler/icons-react";
 import type { NoteSummary } from "@/lib/notes";
 import { readTabs } from "@/features/notes/note-tabs-state";
+import {
+  claimDeleteNavigation,
+  deleteDestination,
+  nextNoteAfterDelete,
+  noteIdFromPath,
+  releaseDeleteNavigation,
+  visibleRange,
+  visibleTreeNoteIds,
+} from "@/features/notes/note-delete-navigation";
 import { useRevealActiveNote } from "./use-reveal-active-note";
 import { useTreeFilter } from "./use-tree-filter";
 import { SIDEBAR_MAX_WIDTH, useSidebarWidth } from "./use-sidebar-width";
@@ -99,11 +108,12 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
   const uploadRef = useRef<HTMLInputElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
+  const selectionAnchorRef = useRef<string | null>(null);
 
   useRevealActiveNote(pathname, notes, setExpanded, treeRef);
   const filterView = useTreeFilter(filter, notes, folders);
-  const shownFolder = (path: string) => !filterView || filterView.showFolder(path);
-  const shownNote = (note: NoteSummary) => !filterView || filterView.showNote(note);
+  const shownFolder = useCallback((path: string) => !filterView || filterView.showFolder(path), [filterView]);
+  const shownNote = useCallback((note: { id: string; folder: string }) => !filterView || filterView.showNote(note), [filterView]);
 
   const treeCache = useMemo(() => noteTreeCache(async () => {
     const response = await fetch("/api/notes");
@@ -158,6 +168,13 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
   }
   function create(type: Item["type"], parent = "") { start("create", { type, parent, id: "", name: "" }); }
   const multiSelect = (e: React.MouseEvent) => e.metaKey || e.ctrlKey || e.altKey;
+  function selectRange(e: React.MouseEvent, id: string, orderedIds: string[]) {
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    const { ids, anchor } = visibleRange(orderedIds, selectionAnchorRef.current, id);
+    selectionAnchorRef.current = anchor;
+    setSelected(prev => multiSelect(e) ? new Set([...prev, ...ids]) : new Set(ids));
+  }
   function toggleSelected(id: string) {
     setSelected(prev => {
       const next = new Set(prev);
@@ -165,17 +182,29 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
       return next;
     });
   }
-  function clearSelection() { setSelected(prev => (prev.size ? new Set() : prev)); }
+  function clearSelection(clearAnchor = true) {
+    setSelected(prev => (prev.size ? new Set() : prev));
+    if (clearAnchor) selectionAnchorRef.current = null;
+  }
   function changeFilter(value: string) { setFilter(value); clearSelection(); }
   async function bulk(input: NoteBatchInput, failure = "Could not complete the action.", navigateAway = true) {
     if (!input.ids.length || busy) return false;
+    const isDelete = input.action === "delete";
+    const activeId = noteIdFromPath(pathname);
+    const leavingActive = navigateAway && isDelete && activeId !== null && input.ids.includes(activeId);
+    const nextId = leavingActive ? nextNoteAfterDelete(notes, input.ids, activeId, shownNote) : undefined;
+    if (leavingActive && activeId) claimDeleteNavigation(activeId);
     setBusy(true);
     try {
       await request("/api/notes/batch", "POST", input);
-      setSelected(new Set());
-      if (navigateAway && input.ids.some(id => pathname === `/app/note/${id}`)) router.push("/app");
+      clearSelection();
+      if (navigateAway) {
+        if (leavingActive && nextId !== undefined) router.push(deleteDestination(nextId));
+        else if (!isDelete && input.ids.some(id => pathname === `/app/note/${id}`)) router.push("/app");
+      }
       return true;
     } catch (e) {
+      if (leavingActive && activeId) releaseDeleteNavigation(activeId);
       toast.error(e instanceof Error ? e.message : failure);
       return false;
     } finally { setBusy(false); }
@@ -534,12 +563,13 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
       </ContextMenu>
     </div>;
   }
-  function noteRow(note: NoteSummary) {
+  function noteRow(note: NoteSummary, inFileTree = false) {
     const item: Item = { type: "note", id: note.id, name: note.title, parent: note.folder };
     const picked = selected.has(note.id);
     const isDragging = dragging?.type === "note" && (dragging.id === note.id || (selected.has(dragging.id) && picked));
     return <div
       key={note.id}
+      data-tree-note-id={inFileTree ? note.id : undefined}
       data-accented={picked || undefined}
       data-dragging={isDragging ? "true" : undefined}
       className={cn(
@@ -557,8 +587,16 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
               onClick={e => {
                 if (isFileDragClick()) { e.preventDefault(); return; }
                 setSelectedFolder(null);
-                if (multiSelect(e)) { e.preventDefault(); toggleSelected(note.id); }
-                else clearSelection();
+                if (e.shiftKey && inFileTree) {
+                  selectRange(e, note.id, treeRef.current ? visibleTreeNoteIds(treeRef.current) : []);
+                } else if (multiSelect(e)) {
+                  e.preventDefault();
+                  toggleSelected(note.id);
+                  if (inFileTree) selectionAnchorRef.current = note.id;
+                } else {
+                  clearSelection(false);
+                  if (inFileTree) selectionAnchorRef.current = note.id;
+                }
               }}>
               <IconFile size={14} className="shrink-0" /><span className="truncate">{note.title}</span>
             </NoteLink>
@@ -629,7 +667,7 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
           )}
         >
           {folders.filter(f => parentOf(f) === path && shownFolder(f)).map(folderRow)}
-          {notes.filter(n => n.folder === path && shownNote(n)).map(noteRow)}
+          {notes.filter(n => n.folder === path && shownNote(n)).map(note => noteRow(note, true))}
         </div>
       )}
     </div>;
@@ -669,9 +707,9 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
             ))}
           </details>
         )}
-        {!filterView && notes.some(n => n.is_pinned) && <details><summary className="tree-item">Pinned</summary>{notes.filter(n => n.is_pinned).map(noteRow)}</details>}
-        {!filterView && <details><summary className="tree-item">Recent</summary>{[...notes].sort((a,b) => b.updated_at - a.updated_at).slice(0,5).map(noteRow)}</details>}
-        <div ref={treeRef} {...dropProps("")} className={cn("min-h-16 shrink-0 grow rounded-md transition-colors duration-100 motion-reduce:transition-none", dropTarget === "" && "bg-primary/5")} onClick={e => { if (e.target === e.currentTarget) { clearSelection(); setSelectedFolder(null); } }}>
+        {!filterView && notes.some(n => n.is_pinned) && <details><summary className="tree-item">Pinned</summary>{notes.filter(n => n.is_pinned).map(note => noteRow(note))}</details>}
+        {!filterView && <details><summary className="tree-item">Recent</summary>{[...notes].sort((a,b) => b.updated_at - a.updated_at).slice(0,5).map(note => noteRow(note))}</details>}
+        <div ref={treeRef} data-file-tree="true" data-file-tree-filtered={filterView ? "true" : undefined} {...dropProps("")} className={cn("min-h-16 shrink-0 grow rounded-md transition-colors duration-100 motion-reduce:transition-none", dropTarget === "" && "bg-primary/5")} onClick={e => { if (e.target === e.currentTarget) { clearSelection(); setSelectedFolder(null); } }}>
           <div className="group/sidebar-row sticky top-0 z-10 my-1 flex items-center bg-sidebar">
             <button type="button" aria-pressed={selectedFolder === ""} onClick={() => { setSelectedFolder(""); clearSelection(); }}
               className={cn(
@@ -684,16 +722,16 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
             <Tip label="Collapse folders"><Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Collapse folders" onClick={() => setExpanded(new Set())}><IconFold /></Button></Tip>
           </div>
           {folders.filter(f => !parentOf(f) && shownFolder(f)).map(folderRow)}
-          {notes.filter(n => !n.folder && shownNote(n)).map(noteRow)}
+          {notes.filter(n => !n.folder && shownNote(n)).map(note => noteRow(note, true))}
           {filterView?.empty && <p className="px-2 py-3 text-xs text-muted-foreground">No matching notes.</p>}
         </div>
       </nav>
       {selected.size > 0 && (
         <div className="flex items-center gap-1 border-t border-border px-2 py-1.5">
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{selected.size} selected</span>
+          <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{selected.size} selected</span>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setBulkMoveParent(selectedFolder ?? ""); setBulkMoveOpen(true); }}>Move</Button>
           <Button variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => setBulkDeleteOpen(true)}>Delete</Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={clearSelection}><IconX /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={() => clearSelection()}><IconX /></Button>
         </div>
       )}
       <div className="border-t border-border px-4 py-2 text-xs text-muted-foreground">{busy ? <LoadingStatus size={16} className="text-xs">Working on files…</LoadingStatus> : `${notes.length} files`}</div>
@@ -707,14 +745,19 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{selected.size}</span>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk({ action: "restore", ids: [...selected] }, "Could not restore files.", false)}>Restore</Button>
           <Button variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => setBulkPurgeOpen(true)}>Delete forever</Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={clearSelection}><IconX /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={() => clearSelection()}><IconX /></Button>
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {loading ? <LoadingSkeleton rows={4} className="px-3 py-6">Loading trash…</LoadingSkeleton> : trash.length === 0 ? (
           <div className="px-3 py-6 text-center text-xs text-muted-foreground">Trash is empty.</div>
         ) : trash.map(n => (
-          <div key={n.id} onClick={e => { if (multiSelect(e)) toggleSelected(n.id); else setSelected(new Set([n.id])); }}
+          <div key={n.id} onClick={e => {
+            if (e.shiftKey) return selectRange(e, n.id, trash.map(note => note.id));
+            selectionAnchorRef.current = n.id;
+            if (multiSelect(e)) toggleSelected(n.id);
+            else setSelected(new Set([n.id]));
+          }}
             className={cn("flex items-center gap-1 rounded-md px-2 ", selected.has(n.id) && "bg-accent ring-1 ring-primary/40")}>
             <Tip label={n.title} side="right"><span className="min-w-0 flex-1 truncate text-xs">{n.title}</span></Tip>
             <Button variant="ghost" size="sm" onClick={async e => {
@@ -1026,7 +1069,18 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
     }} />
     <ConfirmDialog open={deleteNoteTarget !== null} onOpenChange={open => !open && setDeleteNoteTarget(null)} title={`Delete "${deleteNoteTarget?.name}"?`} description="The file moves to Trash. You can restore it from there for 30 days." confirmLabel="Delete" destructive onConfirm={async () => {
       if (!deleteNoteTarget) return;
-      try { await request(`/api/notes/${deleteNoteTarget.id}`, "DELETE"); if (pathname === `/app/note/${deleteNoteTarget.id}`) router.push("/app"); setDeleteNoteTarget(null); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not delete file."); }
+      const activeId = noteIdFromPath(pathname);
+      const leavingActive = activeId === deleteNoteTarget.id;
+      const nextId = leavingActive ? nextNoteAfterDelete(notes, [deleteNoteTarget.id], activeId, shownNote) : undefined;
+      if (leavingActive && activeId) claimDeleteNavigation(activeId);
+      try {
+        await request(`/api/notes/${deleteNoteTarget.id}`, "DELETE");
+        if (leavingActive && nextId !== undefined) router.push(deleteDestination(nextId));
+        setDeleteNoteTarget(null);
+      } catch (e) {
+        if (leavingActive && activeId) releaseDeleteNavigation(activeId);
+        toast.error(e instanceof Error ? e.message : "Could not delete file.");
+      }
     }} />
 
     <DragOverlay active={Boolean(fileDrag)} overlayRef={fileOverlayRef}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { Note, NoteKind, NoteSummary } from "@/lib/notes";
 import type { Bookmark } from "@/lib/bookmarks";
@@ -15,6 +15,14 @@ import { PropertyRow } from "@/components/PropertyRow";
 import { MarkdownPreview } from "@/features/notes/components/MarkdownPreview";
 import { RichTextEditor } from "@/features/notes/components/editor/RichTextEditor";
 import { trashNote } from "@/features/notes/trash-note";
+import {
+  claimDeleteNavigation,
+  deleteDestination,
+  nextNoteAfterDelete,
+  noteIdFromPath,
+  visibleTreeNoteIds,
+  releaseDeleteNavigation,
+} from "@/features/notes/note-delete-navigation";
 import {
   Dialog,
   DialogContent,
@@ -90,6 +98,7 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
   initialView?: ViewMode;
 }) {
   const router = useRouter();
+  const routeNoteId = noteIdFromPath(usePathname());
 
   const [allNotes, setAllNotes] = useState<NoteSummary[]>(initialAll ?? []);
   const [bookmark, setBookmark] = useState<Bookmark | null>(null);
@@ -640,14 +649,29 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
     }
   }
 
+  const canDelete = !opening && !noteAction && note?.id === routeNoteId;
   async function handleDelete() {
-    if (!note || noteAction) return;
+    if (!note || !canDelete) return;
     setNoteAction("Moving note to Trash…");
+    const tree = document.querySelector<HTMLElement>("[data-file-tree='true']");
+    const visibleSet = tree ? new Set(visibleTreeNoteIds(tree)) : null;
+    const nextId = nextNoteAfterDelete(
+      allNotes,
+      [note.id],
+      note.id,
+      visibleSet && (tree?.dataset.fileTreeFiltered || visibleSet.has(note.id)) ? (item) => visibleSet.has(item.id) : undefined,
+    );
+    claimDeleteNavigation(note.id);
     try {
-      if (!(await trashNote(note, () => router.push(`/app/note/${note.id}`)))) return;
-      const home = allNotes.find((n) => n.kind === "index");
-      router.push(home && home.id !== note.id ? `/app/note/${home.id}` : "/app");
-      router.refresh();
+      const deleted = await trashNote(note, () => {
+        releaseDeleteNavigation(note.id);
+        router.push(`/app/note/${note.id}`);
+      });
+      if (!deleted) {
+        releaseDeleteNavigation(note.id);
+        return;
+      }
+      router.push(deleteDestination(nextId ?? null));
     } finally {
       setNoteAction(null);
     }
@@ -938,7 +962,7 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
                 {note && <DropdownMenuSeparator />}
                 {/* Delete */}
                 {note && (
-                  <DropdownMenuItem variant="destructive" onClick={handleDelete}>
+                  <DropdownMenuItem variant="destructive" disabled={!canDelete} onClick={handleDelete}>
                     <IconTrash size={14} className="mr-2" />
                     Move to Trash
                   </DropdownMenuItem>

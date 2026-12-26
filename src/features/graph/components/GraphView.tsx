@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { IconAdjustmentsHorizontal } from "@tabler/icons-react";
+import { gsap } from "gsap";
+import { IconAdjustmentsHorizontal, IconFileText, IconLink, IconX } from "@tabler/icons-react";
 import { LoadingSkeleton } from "@/components/LoadingStatus";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -15,14 +16,12 @@ import {
   type SimulationLinkDatum,
   type SimulationNodeDatum,
 } from "d3-force";
-import { select } from "d3-selection";
 import type { NoteSummary } from "@/lib/notes";
 import { cn } from "@/lib/utils";
 import type { GalaxyLayout } from "@/lib/graph-layout";
 import { radialLayout } from "@/lib/graph-radial-layout";
 import { nodeRadius, placementColor } from "@/features/graph/galaxy-style";
 import { useGraphPattern } from "@/features/graph/use-graph-pattern";
-import { useGraphLabels } from "@/features/graph/use-graph-labels";
 import { GraphGlobe } from "./GraphGlobe";
 import { GraphLegend } from "@/features/graph/components/GraphLegend";
 import { GraphPatternSwitch } from "@/features/graph/components/GraphPatternSwitch";
@@ -43,24 +42,33 @@ type GraphLink = Omit<SimulationLinkDatum<GraphNode>, "source" | "target"> & {
   target: string | GraphNode;
 };
 
+interface ResolvedLink {
+  source: GraphNode;
+  target: GraphNode;
+}
+
 interface GraphData {
   nodes: NoteSummary[];
   links: { source: string; target: string }[];
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
 const ORPHAN_OPACITY = 0.15;
-const HOVER_DIM = 0.25;
+const SELECTION_DIM_OPACITY = 0.2;
 const LINK_OPACITY = 0.32;
-// Links between galaxies (or radial clusters) would otherwise drown the pattern.
+// Links between radial clusters would otherwise drown the pattern.
 const CROSS_GROUP_OPACITY = 0.3;
 const SLOT_STRENGTH = 0.6;
 const LINK_STRENGTH = 0.04;
+const DRAG_THRESHOLD = 3;
 
 function endpoints(link: GraphLink): [string, string] {
-  return [typeof link.source === "object" ? link.source.id : link.source, typeof link.target === "object" ? link.target.id : link.target];
+  return [
+    typeof link.source === "object" ? link.source.id : link.source,
+    typeof link.target === "object" ? link.target.id : link.target,
+  ];
 }
 
-// Snap notes back to their layout slots and clear motion/pins (d3 mutates its node objects).
 function seedSlots(nodes: GraphNode[], placements: GalaxyLayout["placements"]) {
   for (const node of nodes) {
     const slot = placements.get(node.id);
@@ -75,20 +83,36 @@ function seedSlots(nodes: GraphNode[], placements: GalaxyLayout["placements"]) {
 
 export function GraphView() {
   const router = useRouter();
+  const routerRef = useRef(router);
   const svgRef = useRef<SVGSVGElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const gRef = useRef<SVGGElement>(null);
+  const baseGroupRef = useRef<SVGGElement>(null);
+  const baseLinksRef = useRef<SVGGElement>(null);
+  const baseNodesRef = useRef<SVGGElement>(null);
+  const highlightGroupRef = useRef<SVGGElement>(null);
+  const selectedCardRef = useRef<HTMLDivElement>(null);
   const simulationRef = useRef<Simulation<GraphNode, GraphLink> | null>(null);
+  const baseLineElsRef = useRef<Array<{ el: SVGLineElement; source: GraphNode; target: GraphNode }>>([]);
+  const baseNodeElsRef = useRef<Array<{ el: SVGCircleElement; node: GraphNode }>>([]);
+  const highlightRef = useRef<{
+    lines: Array<{ el: SVGLineElement; source: GraphNode; target: GraphNode }>;
+    circles: Array<{ el: SVGCircleElement; node: GraphNode }>;
+  }>({ lines: [], circles: [] });
+
   const [data, setData] = useState<GraphData | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [hovered, setHovered] = useState<GraphNode | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [orphansOnly, setOrphansOnly] = useState(false);
   const [folder, setFolder] = useState("");
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [choice, setPattern] = useGraphPattern();
   const globe = choice === "globe";
-  const [labels, setLabels] = useGraphLabels();
   const [controlsOpen, setControlsOpen] = useState(false);
+
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
 
   useEffect(() => {
     let current = true;
@@ -97,16 +121,19 @@ export function GraphView() {
         if (!r.ok) throw new Error("Could not load the graph. Reload to try again.");
         return r.json();
       })
-      .then((data: GraphData) => { if (current) setData(data); })
+      .then((payload: GraphData) => { if (current) setData(payload); })
       .catch(() => { if (current) setLoadError("Could not load the graph. Reload to try again."); });
     return () => { current = false; };
   }, []);
 
   const nodes = useMemo<GraphNode[]>(
     () => (data?.nodes ?? []).map((n) => ({ id: n.id, title: n.title, kind: n.kind, folder: n.folder })),
-    [data]
+    [data],
   );
-  const links = useMemo<GraphLink[]>(() => (data?.links ?? []).map((l) => ({ source: l.source, target: l.target })), [data]);
+  const links = useMemo<GraphLink[]>(
+    () => (data?.links ?? []).map((l) => ({ source: l.source, target: l.target })),
+    [data],
+  );
   const folders = useMemo(() => [...new Set(nodes.map((n) => n.folder).filter(Boolean))].sort(), [nodes]);
 
   const layout = useMemo(() => radialLayout(nodes, data?.links ?? []), [nodes, data]);
@@ -118,23 +145,48 @@ export function GraphView() {
     return { minX: x - radius, maxX: x + radius, minY: y - radius, maxY: y + radius };
   }, [globe, layout]);
 
-  // Adjacency map: node id -> connected node ids (drives hover highlighting)
-  const neighbors = useMemo(() => {
-    const m = new Map<string, Set<string>>();
-    const add = (a: string, b: string) => {
-      let s = m.get(a);
-      if (!s) { s = new Set(); m.set(a, s); }
-      s.add(b);
+  const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+
+  const adjacency = useMemo(() => {
+    const map = new Map<string, { neighbors: Set<string>; links: ResolvedLink[] }>();
+    const seenPairs = new Set<string>();
+    const ensure = (id: string) => {
+      let entry = map.get(id);
+      if (!entry) {
+        entry = { neighbors: new Set(), links: [] };
+        map.set(id, entry);
+      }
+      return entry;
     };
     for (const l of links) {
       const [s, t] = endpoints(l);
-      add(s, t);
-      add(t, s);
+      const source = nodesById.get(s);
+      const target = nodesById.get(t);
+      if (!source || !target) continue;
+      const pairKey = s < t ? `${s}\0${t}` : `${t}\0${s}`;
+      if (seenPairs.has(pairKey)) continue;
+      seenPairs.add(pairKey);
+      const resolved: ResolvedLink = { source, target };
+      const se = ensure(s);
+      se.neighbors.add(t);
+      se.links.push(resolved);
+      if (t !== s) {
+        const te = ensure(t);
+        te.neighbors.add(s);
+        te.links.push(resolved);
+      }
     }
-    return m;
-  }, [links]);
+    return map;
+  }, [links, nodesById]);
+
+  const nodeColors = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const n of nodes) map.set(n.id, placementColor(layout.placements.get(n.id)));
+    return map;
+  }, [nodes, layout]);
+
   const orphanCount = useMemo(() => nodes.filter((n) => !(degree.get(n.id) ?? 0)).length, [nodes, degree]);
-  const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const selectedNode = selectedId ? nodesById.get(selectedId) ?? null : null;
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -148,16 +200,27 @@ export function GraphView() {
     return () => observer.disconnect();
   }, []);
 
-  const { transformRef, fit } = useGraphViewport(svgRef, gRef, size, bounds);
+  const clearSelection = useCallback(() => setSelectedId(null), []);
+  const openNote = useCallback((id: string) => routerRef.current.push(`/app/note/${id}`), []);
+  const { transformRef, fit } = useGraphViewport(svgRef, gRef, size, bounds, clearSelection);
 
-  // Filters and hover never rebuild the simulation, so they dim the graph in
-  // place instead of scattering every node with a fresh simulation pulse.
   useEffect(() => {
-    if (globe || !nodes.length || !svgRef.current) return;
+    if (!selectedId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedId(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (globe || !nodes.length || !svgRef.current || !baseLinksRef.current || !baseNodesRef.current) return;
     const svg = svgRef.current;
+    const linksGroup = baseLinksRef.current;
+    const nodesGroup = baseNodesRef.current;
+    const highlightGroup = highlightGroupRef.current;
     const radiusFor = (node: GraphNode) => nodeRadius(node.kind, degree.get(node.id) ?? 0);
 
-    // Start every note in its slot so loading never explodes the layout.
     seedSlots(nodes, layout.placements);
     const slotX = (node: GraphNode) => layout.placements.get(node.id)?.x ?? 0;
     const slotY = (node: GraphNode) => layout.placements.get(node.id)?.y ?? 0;
@@ -170,58 +233,76 @@ export function GraphView() {
       .force("collide", forceCollide<GraphNode>((node) => radiusFor(node) + 2.5))
       .force("slotX", forceX<GraphNode>(slotX).strength(SLOT_STRENGTH))
       .force("slotY", forceY<GraphNode>(slotY).strength(SLOT_STRENGTH))
-      .alpha(0.25);
+      .alpha(nodes.length >= 400 ? 0.12 : 0.25)
+      .alphaDecay(nodes.length >= 400 ? 0.09 : 0.0228);
     simulationRef.current = sim;
 
-    const root = select(svg).select<SVGGElement>("g.graph-root");
-    const linkSel = root
-      .append("g")
-      .selectAll<SVGLineElement, GraphLink>("line")
-      .data(links)
-      .join("line")
-      .attr("class", "link");
+    const linkFrag = document.createDocumentFragment();
+    const linkEls: Array<{ el: SVGLineElement; source: GraphNode; target: GraphNode }> = [];
+    for (const link of links) {
+      const source = typeof link.source === "object" ? link.source : nodesById.get(link.source);
+      const target = typeof link.target === "object" ? link.target : nodesById.get(link.target);
+      if (!source || !target) continue;
+      const el = document.createElementNS(SVG_NS, "line");
+      el.setAttribute("class", "link");
+      el.setAttribute("stroke-width", "0.5");
+      el.setAttribute("x1", String(source.x ?? 0));
+      el.setAttribute("y1", String(source.y ?? 0));
+      el.setAttribute("x2", String(target.x ?? 0));
+      el.setAttribute("y2", String(target.y ?? 0));
+      linkFrag.appendChild(el);
+      linkEls.push({ el, source, target });
+    }
+    linksGroup.replaceChildren(linkFrag);
+    baseLineElsRef.current = linkEls;
 
-    const nodeSel = root
-      .append("g")
-      .selectAll<SVGCircleElement, GraphNode>("circle")
-      .data(nodes)
-      .join("circle")
-      .attr("class", "node")
-      .attr("r", radiusFor)
-      .attr("cursor", "grab")
-      .on("mousedown", (event, d) => {
-        event.stopPropagation();
-        event.preventDefault();
-        dragNode = d;
-        moved = false;
-        sx = event.clientX;
-        sy = event.clientY;
-        document.body.style.cursor = "grabbing";
-        sim.alphaTarget(0.3).restart();
-      })
-      .on("mouseover", (_event, d) => { if (!dragNode) setHovered(d); })
-      .on("mouseout", () => { if (!dragNode) setHovered(null); });
+    const nodeFrag = document.createDocumentFragment();
+    const nodeEls: Array<{ el: SVGCircleElement; node: GraphNode }> = [];
+    for (const node of nodes) {
+      const el = document.createElementNS(SVG_NS, "circle");
+      el.setAttribute("class", "node");
+      el.setAttribute("data-node-id", node.id);
+      el.setAttribute("role", "link");
+      el.setAttribute("aria-label", node.title);
+      el.setAttribute("tabindex", "0");
+      el.setAttribute("r", String(radiusFor(node)));
+      el.setAttribute("cx", String(node.x ?? 0));
+      el.setAttribute("cy", String(node.y ?? 0));
+      el.setAttribute("cursor", "grab");
+      nodeFrag.appendChild(el);
+      nodeEls.push({ el, node });
+    }
+    nodesGroup.replaceChildren(nodeFrag);
+    baseNodeElsRef.current = nodeEls;
 
-    // Labels stay hidden until the visual-state effect reveals index notes or a hover neighborhood.
-    const labelSel = root
-      .append("g")
-      .selectAll<SVGTextElement, GraphNode>("text")
-      .data(nodes)
-      .join("text")
-      .attr("class", "label")
-      .attr("text-anchor", "middle")
-      .attr("dy", (d) => -(radiusFor(d) + 5))
-      .attr("pointer-events", "none")
-      .text((d) => d.title);
-
-    // Drag a node: pin it under the cursor (fx/fy) while the simulation keeps
-    // running, so linked nodes trail with a springy follow. On release the pin
-    // is lifted and the node springs back into its slot. A press that never
-    // moved is treated as a click and opens the note.
     let dragNode: GraphNode | null = null;
     let moved = false;
     let sx = 0;
     let sy = 0;
+
+    function onNodeDown(event: MouseEvent) {
+      if (event.button !== 0) return;
+      const target = event.target instanceof Element ? event.target.closest("circle[data-node-id]") : null;
+      if (!target) return;
+      const node = nodesById.get(target.getAttribute("data-node-id") ?? "");
+      if (!node) return;
+      event.stopPropagation();
+      event.preventDefault();
+      dragNode = node;
+      moved = false;
+      sx = event.clientX;
+      sy = event.clientY;
+    }
+
+    function onNodeDoubleClick(event: MouseEvent) {
+      const target = event.target instanceof Element ? event.target.closest("circle[data-node-id]") : null;
+      if (!target) return;
+      const id = target.getAttribute("data-node-id");
+      if (!id) return;
+      event.stopPropagation();
+      event.preventDefault();
+      openNote(id);
+    }
 
     function toGraph(clientX: number, clientY: number) {
       const rect = svg.getBoundingClientRect();
@@ -230,44 +311,80 @@ export function GraphView() {
     }
     function onDragMove(e: MouseEvent) {
       if (!dragNode) return;
-      if (Math.hypot(e.clientX - sx, e.clientY - sy) > 3) moved = true;
+      if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) > DRAG_THRESHOLD) {
+        moved = true;
+        document.body.style.cursor = "grabbing";
+        sim.alphaTarget(0.3).restart();
+      }
+      if (!moved) return;
       const p = toGraph(e.clientX, e.clientY);
       dragNode.fx = p.x;
       dragNode.fy = p.y;
     }
     function onDragEnd() {
       if (!dragNode) return;
-      if (!moved) router.push(`/app/note/${dragNode.id}`);
-      dragNode.fx = null;
-      dragNode.fy = null;
+      const target = dragNode;
       dragNode = null;
-      document.body.style.cursor = "";
-      sim.alphaTarget(0);
+      if (moved) {
+        target.fx = null;
+        target.fy = null;
+        document.body.style.cursor = "";
+        sim.alphaTarget(0);
+      } else {
+        setSelectedId(target.id);
+      }
     }
+    nodesGroup.addEventListener("mousedown", onNodeDown);
+    nodesGroup.addEventListener("dblclick", onNodeDoubleClick);
     window.addEventListener("mousemove", onDragMove);
     window.addEventListener("mouseup", onDragEnd);
     window.addEventListener("mouseleave", onDragEnd);
 
     sim.on("tick", () => {
-      linkSel
-        .attr("x1", (link) => (typeof link.source === "string" ? nodesById.get(link.source)?.x : link.source.x) ?? 0)
-        .attr("y1", (link) => (typeof link.source === "string" ? nodesById.get(link.source)?.y : link.source.y) ?? 0)
-        .attr("x2", (link) => (typeof link.target === "string" ? nodesById.get(link.target)?.x : link.target.x) ?? 0)
-        .attr("y2", (link) => (typeof link.target === "string" ? nodesById.get(link.target)?.y : link.target.y) ?? 0);
-      nodeSel.attr("cx", (node) => node.x ?? 0).attr("cy", (node) => node.y ?? 0);
-      labelSel.attr("x", (node) => node.x ?? 0).attr("y", (node) => node.y ?? 0);
+      for (let i = 0; i < linkEls.length; i += 1) {
+        const { el, source, target } = linkEls[i];
+        el.setAttribute("x1", String(source.x ?? 0));
+        el.setAttribute("y1", String(source.y ?? 0));
+        el.setAttribute("x2", String(target.x ?? 0));
+        el.setAttribute("y2", String(target.y ?? 0));
+      }
+      for (let i = 0; i < nodeEls.length; i += 1) {
+        const { el, node } = nodeEls[i];
+        el.setAttribute("cx", String(node.x ?? 0));
+        el.setAttribute("cy", String(node.y ?? 0));
+      }
+      const highlight = highlightRef.current;
+      for (let i = 0; i < highlight.lines.length; i += 1) {
+        const { el, source, target } = highlight.lines[i];
+        el.setAttribute("x1", String(source.x ?? 0));
+        el.setAttribute("y1", String(source.y ?? 0));
+        el.setAttribute("x2", String(target.x ?? 0));
+        el.setAttribute("y2", String(target.y ?? 0));
+      }
+      for (let i = 0; i < highlight.circles.length; i += 1) {
+        const { el, node } = highlight.circles[i];
+        el.setAttribute("cx", String(node.x ?? 0));
+        el.setAttribute("cy", String(node.y ?? 0));
+      }
     });
 
     return () => {
       sim.stop();
       if (simulationRef.current === sim) simulationRef.current = null;
       document.body.style.cursor = "";
+      nodesGroup.removeEventListener("mousedown", onNodeDown);
+      nodesGroup.removeEventListener("dblclick", onNodeDoubleClick);
       window.removeEventListener("mousemove", onDragMove);
       window.removeEventListener("mouseup", onDragEnd);
       window.removeEventListener("mouseleave", onDragEnd);
-      root.selectAll("*").remove();
+      linksGroup.replaceChildren();
+      nodesGroup.replaceChildren();
+      highlightGroup?.replaceChildren();
+      highlightRef.current = { lines: [], circles: [] };
+      baseLineElsRef.current = [];
+      baseNodeElsRef.current = [];
     };
-  }, [globe, layout, nodes, links, degree, nodesById, router, transformRef]);
+  }, [globe, layout, nodes, links, degree, nodesById, openNote, transformRef]);
 
   function resetView() {
     seedSlots(nodes, layout.placements);
@@ -275,12 +392,11 @@ export function GraphView() {
     if (bounds) fit(bounds);
   }
 
-  // Visual state: orphan/folder filtering + hover neighborhood highlighting,
-  // applied as style updates on the existing DOM (no simulation restarts).
   useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    const root = select(svg).select<SVGGElement>("g.graph-root");
+    if (globe) return;
+    const nodeEls = baseNodeElsRef.current;
+    const lineEls = baseLineElsRef.current;
+    if (!nodeEls.length) return;
 
     const baseOpacity = (d: GraphNode) => {
       let o = 1;
@@ -288,52 +404,112 @@ export function GraphView() {
       if (folder && d.folder !== folder) o = Math.min(o, ORPHAN_OPACITY);
       return o;
     };
-    const related = (id: string) => hovered && (id === hovered.id || neighbors.get(hovered.id)?.has(id));
-    const touchesHovered = (d: GraphLink) => {
-      const [s, t] = endpoints(d);
-      return !!hovered && (s === hovered.id || t === hovered.id);
-    };
 
-    const nodeOpacity = (d: GraphNode) => {
-      const base = baseOpacity(d);
-      if (!hovered) return base;
-      return related(d.id) ? Math.max(base, 0.95) : Math.min(base, HOVER_DIM);
-    };
-    // Labels: index notes unless toggled off, everyone else only inside the hovered neighborhood.
-    const labelOpacity = (d: GraphNode) => {
-      if (hovered) return related(d.id) ? nodeOpacity(d) : 0;
-      return labels && d.kind === "index" ? baseOpacity(d) : 0;
-    };
+    const nodeOpacities = new Map<string, number>();
+    for (let i = 0; i < nodeEls.length; i += 1) {
+      const { el, node } = nodeEls[i];
+      const o = baseOpacity(node);
+      nodeOpacities.set(node.id, o);
+      el.setAttribute("fill", nodeColors.get(node.id) ?? "var(--graph-cluster-orphan)");
+      el.setAttribute("opacity", String(o));
+    }
+    for (let i = 0; i < lineEls.length; i += 1) {
+      const { el, source, target } = lineEls[i];
+      const a = layout.placements.get(source.id);
+      const b = layout.placements.get(target.id);
+      const inGroup = a && b && a.galaxy === b.galaxy && a.cluster === b.cluster;
+      const base =
+        Math.min(nodeOpacities.get(source.id) ?? ORPHAN_OPACITY, nodeOpacities.get(target.id) ?? ORPHAN_OPACITY) *
+        LINK_OPACITY *
+        (inGroup ? 1 : CROSS_GROUP_OPACITY);
+      el.setAttribute("stroke", nodeColors.get(source.id) ?? "var(--graph-cluster-orphan)");
+      el.setAttribute("stroke-opacity", String(base));
+    }
+  }, [globe, orphansOnly, folder, nodes, links, degree, layout, nodeColors]);
 
-    root.selectAll<SVGCircleElement, GraphNode>("circle.node")
-      .attr("fill", (d) => placementColor(layout.placements.get(d.id)))
-      .attr("opacity", nodeOpacity);
-    root.selectAll<SVGTextElement, GraphNode>("text.label")
-      .attr("opacity", labelOpacity)
-      .attr("font-weight", (d) => (related(d.id) ? 600 : 400));
+  useLayoutEffect(() => {
+    const baseGroup = baseGroupRef.current;
+    const highlightGroup = highlightGroupRef.current;
+    if (!globe && baseGroup && highlightGroup) {
+      if (!selectedNode) {
+        baseGroup.style.opacity = "1";
+        highlightGroup.replaceChildren();
+        highlightRef.current = { lines: [], circles: [] };
+      } else {
+        baseGroup.style.opacity = String(SELECTION_DIM_OPACITY);
+        const entry = adjacency.get(selectedNode.id);
+        const frag = document.createDocumentFragment();
+        const lines: Array<{ el: SVGLineElement; source: GraphNode; target: GraphNode }> = [];
+        const circles: Array<{ el: SVGCircleElement; node: GraphNode }> = [];
 
-    root.selectAll<SVGLineElement, GraphLink>("line.link")
-      .attr("stroke", (d) => placementColor(layout.placements.get(endpoints(d)[0])))
-      .attr("stroke-opacity", (d) => {
-        const [s, t] = endpoints(d);
-        const so = nodesById.get(s);
-        const to = nodesById.get(t);
-        const a = layout.placements.get(s);
-        const b = layout.placements.get(t);
-        const inGroup = a && b && a.galaxy === b.galaxy && a.cluster === b.cluster;
-        const base =
-          Math.min(so ? baseOpacity(so) : ORPHAN_OPACITY, to ? baseOpacity(to) : ORPHAN_OPACITY) *
-          LINK_OPACITY *
-          (inGroup ? 1 : CROSS_GROUP_OPACITY);
-        if (!hovered) return base;
-        return touchesHovered(d) ? 0.95 : Math.min(base, 0.05);
-      })
-      .attr("stroke-width", (d) => (touchesHovered(d) ? 0.9 : 0.5));
-  }, [globe, hovered, orphansOnly, folder, nodes, links, neighbors, degree, nodesById, layout, labels]);
+        for (const link of entry?.links ?? []) {
+          const el = document.createElementNS(SVG_NS, "line");
+          el.setAttribute("x1", String(link.source.x ?? 0));
+          el.setAttribute("y1", String(link.source.y ?? 0));
+          el.setAttribute("x2", String(link.target.x ?? 0));
+          el.setAttribute("y2", String(link.target.y ?? 0));
+          el.setAttribute("stroke", nodeColors.get(link.source.id) ?? "var(--graph-cluster-orphan)");
+          el.setAttribute("stroke-opacity", "0.95");
+          el.setAttribute("stroke-width", "1.1");
+          frag.appendChild(el);
+          lines.push({ el, source: link.source, target: link.target });
+        }
+
+        const highlightedIds = new Set<string>([selectedNode.id, ...(entry?.neighbors ?? [])]);
+        for (const id of highlightedIds) {
+          const node = nodesById.get(id);
+          if (!node) continue;
+          const r = nodeRadius(node.kind, degree.get(node.id) ?? 0);
+          const el = document.createElementNS(SVG_NS, "circle");
+          el.setAttribute("r", String(id === selectedNode.id ? r + 1.5 : r));
+          el.setAttribute("cx", String(node.x ?? 0));
+          el.setAttribute("cy", String(node.y ?? 0));
+          el.setAttribute("fill", nodeColors.get(node.id) ?? "var(--graph-cluster-orphan)");
+          el.setAttribute("opacity", "1");
+          if (id === selectedNode.id) {
+            el.setAttribute("stroke", "var(--foreground)");
+            el.setAttribute("stroke-width", "1.5");
+          }
+          frag.appendChild(el);
+          circles.push({ el, node });
+        }
+
+        highlightGroup.replaceChildren(frag);
+        highlightRef.current = { lines, circles };
+      }
+    }
+
+    if (!selectedNode || !selectedCardRef.current) return;
+    const mm = gsap.matchMedia();
+    mm.add({ reduceMotion: "(prefers-reduced-motion: reduce)" }, (context) => {
+      const reduced = Boolean(context.conditions?.reduceMotion);
+      if (selectedCardRef.current) {
+        gsap.fromTo(
+          selectedCardRef.current,
+          { autoAlpha: 0, y: reduced ? 0 : 6 },
+          { autoAlpha: 1, y: 0, duration: reduced ? 0 : 0.16, ease: "power2.out", overwrite: "auto" },
+        );
+      }
+    });
+    return () => mm.revert();
+  }, [globe, selectedNode, adjacency, nodesById, degree, nodeColors]);
+
+  const selectedDegree = selectedNode ? (degree.get(selectedNode.id) ?? 0) : 0;
 
   return (
-    <div ref={wrapRef} className="@container relative h-full w-full overflow-hidden bg-background">
-      <div className="absolute left-4 top-4 z-10 pointer-events-none">
+    <div
+      ref={wrapRef}
+      className="@container relative h-full w-full overflow-hidden bg-background"
+      onKeyDown={(event) => {
+        if (!(event.target instanceof SVGCircleElement)) return;
+        const id = event.target.dataset.nodeId;
+        if (!id || (event.key !== "Enter" && event.key !== " ")) return;
+        event.preventDefault();
+        if (event.key === "Enter") openNote(id);
+        else setSelectedId(id);
+      }}
+    >
+      <div className="pointer-events-none absolute left-4 top-4 z-10">
         <h1 className="text-lg font-semibold leading-tight tracking-tight">Graph view</h1>
         {data && <p className="text-xs text-muted-foreground">{nodes.length} notes · {links.length} links</p>}
       </div>
@@ -348,46 +524,47 @@ export function GraphView() {
           <IconAdjustmentsHorizontal data-icon="inline-start" aria-hidden="true" />
           {controlsOpen ? "Hide controls" : "Controls"}
         </Button>
-        <div id="graph-controls" className={cn("w-56 flex-col items-stretch gap-2 rounded-lg bg-popover p-2 shadow-lg @4xl:flex @4xl:w-auto @4xl:flex-row @4xl:items-center @4xl:bg-transparent @4xl:p-0 @4xl:shadow-none", controlsOpen ? "flex" : "hidden")}>
-        <GraphPatternSwitch value={choice} onChange={next => {
-          setHovered(null);
-          setPattern(next);
-          setControlsOpen(false);
-        }} />
-        <FolderPicker
-          aria-label="Filter by folder"
-          folders={folders}
-          value={folder}
-          emptyLabel="All folders"
-          onChange={setFolder}
-          className="bg-popover dark:bg-popover dark:hover:bg-popover"
-        />
-        <Toggle
-          variant="outline"
-          className="bg-popover"
-          pressed={orphansOnly}
-          onPressedChange={setOrphansOnly}
-          title="Highlight notes with no links"
+        <div
+          id="graph-controls"
+          className={cn(
+            "w-56 flex-col items-stretch gap-2 rounded-lg bg-popover p-2 shadow-lg @4xl:flex @4xl:w-auto @4xl:flex-row @4xl:items-center @4xl:bg-transparent @4xl:p-0 @4xl:shadow-none",
+            controlsOpen ? "flex" : "hidden",
+          )}
         >
-          Orphans ({orphanCount})
-        </Toggle>
-        <Toggle
-          variant="outline"
-          className="bg-popover"
-          pressed={labels}
-          onPressedChange={setLabels}
-          title={globe ? "Show hub and index labels" : "Show index note labels"}
-        >
-          Labels
-        </Toggle>
-        {!globe && <Button
-          variant="outline"
-          className="bg-popover text-muted-foreground dark:bg-popover"
-          onClick={resetView}
-          title="Reset zoom, pan, and layout"
-        >
-          Reset view
-        </Button>}
+          <GraphPatternSwitch
+            value={choice}
+            onChange={(next) => {
+              setPattern(next);
+              setControlsOpen(false);
+            }}
+          />
+          <FolderPicker
+            aria-label="Filter by folder"
+            folders={folders}
+            value={folder}
+            emptyLabel="All folders"
+            onChange={setFolder}
+            className="bg-popover dark:bg-popover dark:hover:bg-popover"
+          />
+          <Toggle
+            variant="outline"
+            className="bg-popover"
+            pressed={orphansOnly}
+            onPressedChange={setOrphansOnly}
+            title="Highlight notes with no links"
+          >
+            Orphans ({orphanCount})
+          </Toggle>
+          {!globe && (
+            <Button
+              variant="outline"
+              className="bg-popover text-muted-foreground dark:bg-popover"
+              onClick={resetView}
+              title="Reset zoom, pan, and layout"
+            >
+              Reset view
+            </Button>
+          )}
         </div>
       </div>
       {loadError ? (
@@ -399,21 +576,85 @@ export function GraphView() {
           No notes yet — create a note to start the graph.
         </div>
       )}
-      <svg ref={svgRef} style={{ display: globe ? "none" : undefined }} className="h-full w-full cursor-grab select-none active:cursor-grabbing fade-in">
+      <svg
+        ref={svgRef}
+        aria-label="Knowledge graph"
+        style={{ display: globe ? "none" : undefined }}
+        className="h-full w-full cursor-grab select-none active:cursor-grabbing fade-in"
+      >
         <g ref={gRef}>
-          <g className="graph-root" />
+          <g className="graph-root">
+            <g ref={baseGroupRef} className="graph-base">
+              <g ref={baseLinksRef} pointerEvents="none" />
+              <g ref={baseNodesRef} />
+            </g>
+            <g ref={highlightGroupRef} className="graph-highlight" pointerEvents="none" />
+          </g>
         </g>
       </svg>
       {globe && data && nodes.length > 0 && size.width > 0 && (
-        <GraphGlobe nodes={data.nodes} links={data.links} layout={layout} {...size}
-          folder={folder} orphansOnly={orphansOnly} labels={labels} neighbors={neighbors} />
+        <GraphGlobe
+          nodes={data.nodes}
+          links={data.links}
+          layout={layout}
+          {...size}
+          folder={folder}
+          orphansOnly={orphansOnly}
+          selectedId={selectedId}
+          adjacency={adjacency}
+          onSelect={setSelectedId}
+          onOpen={openNote}
+        />
       )}
       {!globe && nodes.length > 0 && <GraphLegend />}
-      {hovered && (
-        <div className="pointer-events-none absolute bottom-4 left-4 rounded-lg border border-border bg-popover px-3 py-1.5 text-xs shadow-lg fade-in">
-          <span className="font-medium">{hovered.title}</span>
-          <span className="ml-2 capitalize text-muted-foreground">{hovered.kind}</span>
-          {(degree.get(hovered.id) ?? 0) === 0 && <span className="ml-2 text-muted-foreground">· orphan</span>}
+      {selectedNode && (
+        <div
+          ref={selectedCardRef}
+          role="status"
+          aria-live="polite"
+          data-testid="graph-selected-card"
+          className={cn(
+            "absolute left-1/2 z-10 flex w-max max-w-[min(23rem,calc(100%-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-popover py-2.5 pr-2 pl-3.5 shadow-lg @2xl:bottom-4 @2xl:left-4 @2xl:translate-x-0",
+            globe ? "bottom-16" : "bottom-14",
+          )}
+        >
+          <IconFileText
+            aria-hidden="true"
+            className="size-5 shrink-0"
+            style={{ color: nodeColors.get(selectedNode.id) }}
+          />
+          <div className="min-w-0 pr-2">
+            <div
+              data-testid="graph-selected-title"
+              title={selectedNode.title}
+              className="line-clamp-2 text-sm leading-5 font-semibold wrap-anywhere text-foreground"
+            >
+              {selectedNode.title}
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs leading-4 text-muted-foreground">
+              <span className="capitalize">{selectedNode.kind}</span>
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                <IconLink aria-hidden="true" className="size-3.5" />
+                {selectedDegree === 0 ? "No links" : `${selectedDegree} ${selectedDegree === 1 ? "link" : "links"}`}
+              </span>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            className="ml-1 px-3 transition-colors focus-visible:ring-ring disabled:opacity-50"
+            onClick={() => openNote(selectedNode.id)}
+          >
+            Open
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Clear selection"
+            className="text-muted-foreground transition-colors focus-visible:ring-ring disabled:opacity-50"
+            onClick={() => setSelectedId(null)}
+          >
+            <IconX className="size-3.5" aria-hidden="true" />
+          </Button>
         </div>
       )}
     </div>

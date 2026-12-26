@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 /** Picks an option from a Base UI Select in the task drawer (options render in a portal). */
 async function chooseTaskOption(page: Page, label: string, option: string): Promise<void> {
-  await page.getByRole("dialog").getByLabel(label, { exact: true }).click();
+  await page.getByRole("dialog").or(page.getByRole("alertdialog")).getByLabel(label, { exact: true }).click();
   await page.getByRole("option", { name: option, exact: true }).click();
 }
 
@@ -58,13 +58,17 @@ test("Tasks table lists only tasks, resets filters and edits in the drawer", asy
   await expect(undated).toContainText("—");
   await expect(page).toHaveURL("/app/tasks");
 
-  // Marking it Done moves it to the Done group without leaving the page.
+  // Marking it Done hides it from the default open view until Show completed is enabled.
   await undated.getByRole("button", { name: `Undated ${suffix}` }).click();
   await chooseTaskOption(page, "Task status", "Done");
   await expect(page.getByRole("dialog").getByRole("status")).toHaveText("Saved");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(undated).toHaveCount(0);
+  await page.getByRole("main").getByRole("button", { name: "Show completed" }).click();
+  await expect(page).toHaveURL("/app/tasks?completed=1");
   await expect(undated).toContainText("Done");
+  await page.getByRole("main").getByRole("button", { name: "Show completed" }).click();
   await expect(page).toHaveURL("/app/tasks");
 
   // Legacy type parameters cannot expose non-task Notes.
@@ -115,7 +119,8 @@ test("Tasks table lists only tasks, resets filters and edits in the drawer", asy
   await expect(page.getByLabel("Filter by folder")).toContainText("All folders");
   await expect(statusChips.getByRole("button", { pressed: true })).toHaveCount(0);
   await expect(priorityChips.getByRole("button", { pressed: true })).toHaveCount(0);
-  await expect(table).toContainText(`Undated ${suffix}`);
+  await expect(table).toContainText(`Api task ${suffix}`);
+  await expect(table.getByText(`Undated ${suffix}`)).toHaveCount(0);
   await expect(table.getByText(`Plain ${suffix}`)).toHaveCount(0);
 });
 
@@ -749,14 +754,14 @@ test("a task takes its own properties in the drawer and the full note, and the b
 test("a task can go to Trash from the table, a card and the drawer, and Undo brings it back", async ({ page }) => {
   await authenticate(page);
   const title = `Trash me ${Date.now()}`;
-  const { note } = await (await page.request.post("/api/notes", { data: { title, folder: "Tasks", properties: { type: "task", status: "Not started" } } })).json();
+  const { note } = await (await page.request.post("/api/notes", { data: { title, folder: title, properties: { type: "task", status: "Not started" } } })).json();
   const live = async () => (await (await page.request.get("/api/notes")).json()).notes.some((n: { id: string }) => n.id === note.id);
   const undo = async () => {
     await page.getByRole("button", { name: "Undo" }).last().click();
     await expect.poll(live).toBe(true);
   };
 
-  await page.goto("/app/tasks?layout=table");
+  await page.goto(`/app/tasks?layout=table&folder=${encodeURIComponent(title)}`);
   const row = page.getByTestId("tasks-table").getByRole("row").filter({ hasText: title });
   await row.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Move to Trash" }).click();
@@ -765,7 +770,7 @@ test("a task can go to Trash from the table, a card and the drawer, and Undo bri
   await expect(row).toBeVisible();
 
   // Right-clicking a card opens the menu only, not the task.
-  await page.goto("/app/tasks?layout=board");
+  await page.goto(`/app/tasks?layout=board&folder=${encodeURIComponent(title)}`);
   const card = page.getByTestId("tasks-board").getByRole("article").filter({ hasText: title });
   await card.click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Move to Trash" })).toBeVisible();
@@ -876,4 +881,77 @@ test("tasks sync two-way between managed project folders, sidebar drag-and-drop 
 
   const relocated = (await (await page.request.get(`/api/tasks?project=${chibakoId}`)).json()).tasks as Array<{ title: string; folder: string }>;
   expect(relocated).toContainEqual(expect.objectContaining({ title: autosaveTitle, folder: `${chibakoFolder}/Tasks` }));
+});
+
+test("Main Tasks defaults to open tasks, toggles completed on table and board, and keeps embedded projects unchanged", async ({ page }) => {
+  await authenticate(page);
+  const stamp = Date.now();
+  const folder = `OpenDefault ${stamp}`;
+  const project = (await (await page.request.post("/api/notes", { data: { title: `Proj ${stamp}`, folder } })).json()).note;
+  expect((await page.request.post("/api/task-projects", { data: { id: project.id } })).ok()).toBeTruthy();
+  const create = async (title: string, properties: Record<string, string>) => {
+    const res = await page.request.post("/api/notes", { data: { title, folder, properties: { type: "task", ...properties } } });
+    expect(res.ok()).toBeTruthy();
+    return (await res.json()).note as { id: string; title: string };
+  };
+  await create(`Open task ${stamp}`, { status: "Not started" });
+  await create(`Unknown task ${stamp}`, { status: "Someday" });
+  await create(`Undated task ${stamp}`, {});
+  await create(`Done task ${stamp}`, { status: "Done" });
+  await create(`Proj done ${stamp}`, { task_project_id: project.id, status: "Done" });
+
+  // REST supports completed filtering and rejects invalid values.
+  const openRes = await page.request.get(`/api/tasks?folder=${encodeURIComponent(folder)}&completed=false&counts=1`);
+  expect(openRes.ok()).toBeTruthy();
+  const openData = await openRes.json();
+  expect(openData.tasks.map((t: { title: string }) => t.title)).toEqual([
+    `Open task ${stamp}`,
+    `Undated task ${stamp}`,
+    `Unknown task ${stamp}`,
+  ]);
+  expect(openData.counts.columns.done ?? 0).toBe(0);
+  const doneRes = await page.request.get(`/api/tasks?folder=${encodeURIComponent(folder)}&completed=true`);
+  expect((await doneRes.json()).tasks.map((t: { title: string }) => t.title)).toEqual([
+    `Done task ${stamp}`,
+    `Proj done ${stamp}`,
+  ]);
+  expect((await page.request.get("/api/tasks?completed=invalid")).status()).toBe(400);
+
+  // Main Tasks table defaults to open including unknown and undated.
+  await page.goto(`/app/tasks?folder=${encodeURIComponent(folder)}`);
+  const table = page.getByTestId("tasks-table");
+  await expect(table).toContainText(`Open task ${stamp}`);
+  await expect(table).toContainText(`Unknown task ${stamp}`);
+  await expect(table).toContainText(`Undated task ${stamp}`);
+  await expect(table).not.toContainText(`Done task ${stamp}`);
+  await expect(table).not.toContainText(`Proj done ${stamp}`);
+
+  const toggle = page.getByRole("main").getByRole("button", { name: "Show completed" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(table).toContainText(`Done task ${stamp}`);
+  await expect(table).toContainText(`Proj done ${stamp}`);
+
+  // Board keeps Done column droppable when completed tasks are hidden, and dragging to Done works.
+  await toggle.click();
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  const doneCol = page.getByRole("region", { name: "Done column" });
+  await expect(doneCol).toContainText("Completed tasks are hidden.");
+  await expect(doneCol).not.toContainText(`Done task ${stamp}`);
+
+  const openCard = page.getByRole("article").filter({ hasText: `Open task ${stamp}` });
+  await openCard.dragTo(doneCol.getByText("Completed tasks are hidden."));
+  await expect(page.getByText("Marked as Done")).toBeVisible();
+  await expect(page.getByRole("article").filter({ hasText: `Open task ${stamp}` })).toHaveCount(0);
+
+  await toggle.click();
+  await expect(doneCol.getByRole("article").filter({ hasText: `Open task ${stamp}` })).toBeVisible();
+  await expect(doneCol.getByRole("article").filter({ hasText: `Done task ${stamp}` })).toBeVisible();
+
+  // Embedded project note still shows its completed task with no Show completed toggle.
+  await page.goto(`/app/note/${project.id}`);
+  const projectRegion = page.getByRole("region", { name: "Task page" });
+  await expect(projectRegion.getByRole("button", { name: "Show completed" })).toHaveCount(0);
+  await expect(projectRegion).toContainText(`Proj done ${stamp}`);
 });
