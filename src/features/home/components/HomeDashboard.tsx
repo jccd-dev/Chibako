@@ -13,6 +13,7 @@ import { TaskDrawer } from "@/features/calendar/components/TaskDrawer";
 import { isTask } from "@/features/calendar/task-folder";
 import { isDone, summarizeHome, type HomeContext, type HomeSummary } from "../home-summary";
 import { openCommandPalette } from "@/components/layout/CommandPalette";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useHydrated } from "@/lib/use-hydrated";
 import { BrainMap, type Source } from "./BrainMap";
 import styles from "./HomeDashboard.module.css";
@@ -44,7 +45,8 @@ const questions: Record<Source,string> = {
 type Turn = { question: string; source?: Source; results?: SearchResult[]; error?: boolean };
 
 function NoteActivity({ days }: { days: HomeSummary["creationDays"] }) {
-  const viewer = useRef<HTMLDialogElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const peak = Math.max(1, ...days.map(day => day.count));
   const chart = (
     <svg viewBox="0 0 350 130" role="img" aria-label="Notes created each day for the last seven days">
@@ -61,13 +63,26 @@ function NoteActivity({ days }: { days: HomeSummary["creationDays"] }) {
       })}
     </svg>
   );
-  return <>
-    <button className={styles.chart} aria-label="Expand note activity" onClick={() => viewer.current?.showModal()}>{chart}</button>
-    <dialog ref={viewer} className={styles.viewer} aria-label="Note activity" onCancel={event => event.stopPropagation()}>
-      <header>New notes over seven days<button aria-label="Close chart" onClick={() => viewer.current?.close()}><IconX size={18}/></button></header>
-      {chart}
-    </dialog>
-  </>;
+  return (
+    <Dialog
+      open={expanded}
+      onOpenChange={(next) => {
+        setExpanded(next);
+        if (!next) triggerRef.current?.focus({ preventScroll: true });
+      }}
+    >
+      <DialogTrigger render={<button ref={triggerRef} className={styles.chart} aria-label="Expand note activity" />}>
+        {chart}
+      </DialogTrigger>
+      <DialogContent size="xl">
+        <DialogHeader>
+          <DialogTitle>Note activity</DialogTitle>
+          <DialogDescription>New notes over seven days</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="pb-5">{chart}</DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function noteList(items: { id: string; title: string }[]) {
@@ -247,7 +262,7 @@ export function HomeDashboard({ notes, vault, finance, context }: {
 
   return (
     <section aria-label="Today at a glance" className={styles.home} onKeyDown={e => {
-      if (e.key === "Escape" && !(e.target as HTMLElement).closest("dialog") && open && !drawer.open && !e.defaultPrevented) close();
+      if (e.key === "Escape" && !(e.target as HTMLElement).closest("dialog,[data-slot='dialog-content']") && open && !drawer.open && !e.defaultPrevented) close();
     }}>
       <div className={styles.tools}>
         <span>{now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</span>

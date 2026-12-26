@@ -101,8 +101,6 @@
 .home:has(.panel) .tools div {visibility:hidden}
 .home:has(.panel) .node:nth-last-child(-n+3) {opacity:.5}
 .thread .chart {display:block;width:100%;cursor:zoom-in;background:var(--tint);border-radius:12px;padding:8px}
-.viewer {margin:auto;width:min(90vw,680px);color:var(--ink);background:var(--popover);border-radius:18px;padding:12px}
-.viewer::backdrop {background:rgb(0 0 0 / .6)}
 @media(prefers-reduced-motion:no-preference) {
   .node {transition:opacity .18s ease-out}
   .node i {transition:scale 160ms ease-out}

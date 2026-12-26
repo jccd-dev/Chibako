@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { Note, NoteKind, NoteSummary } from "@/lib/notes";
 import type { Bookmark } from "@/lib/bookmarks";
@@ -16,7 +16,16 @@ import { MarkdownPreview } from "@/features/notes/components/MarkdownPreview";
 import { RichTextEditor } from "@/features/notes/components/editor/RichTextEditor";
 import { trashNote } from "@/features/notes/trash-note";
 import {
+  claimDeleteNavigation,
+  deleteDestination,
+  nextNoteAfterDelete,
+  noteIdFromPath,
+  visibleTreeNoteIds,
+  releaseDeleteNavigation,
+} from "@/features/notes/note-delete-navigation";
+import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -90,6 +99,7 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
   initialView?: ViewMode;
 }) {
   const router = useRouter();
+  const routeNoteId = noteIdFromPath(usePathname());
 
   const [allNotes, setAllNotes] = useState<NoteSummary[]>(initialAll ?? []);
   const [bookmark, setBookmark] = useState<Bookmark | null>(null);
@@ -640,14 +650,29 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
     }
   }
 
+  const canDelete = !opening && !noteAction && note?.id === routeNoteId;
   async function handleDelete() {
-    if (!note || noteAction) return;
+    if (!note || !canDelete) return;
     setNoteAction("Moving note to Trash…");
+    const tree = document.querySelector<HTMLElement>("[data-file-tree='true']");
+    const visibleSet = tree ? new Set(visibleTreeNoteIds(tree)) : null;
+    const nextId = nextNoteAfterDelete(
+      allNotes,
+      [note.id],
+      note.id,
+      visibleSet && (tree?.dataset.fileTreeFiltered || visibleSet.has(note.id)) ? (item) => visibleSet.has(item.id) : undefined,
+    );
+    claimDeleteNavigation(note.id);
     try {
-      if (!(await trashNote(note, () => router.push(`/app/note/${note.id}`)))) return;
-      const home = allNotes.find((n) => n.kind === "index");
-      router.push(home && home.id !== note.id ? `/app/note/${home.id}` : "/app");
-      router.refresh();
+      const deleted = await trashNote(note, () => {
+        releaseDeleteNavigation(note.id);
+        router.push(`/app/note/${note.id}`);
+      });
+      if (!deleted) {
+        releaseDeleteNavigation(note.id);
+        return;
+      }
+      router.push(deleteDestination(nextId ?? null));
     } finally {
       setNoteAction(null);
     }
@@ -938,7 +963,7 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
                 {note && <DropdownMenuSeparator />}
                 {/* Delete */}
                 {note && (
-                  <DropdownMenuItem variant="destructive" onClick={handleDelete}>
+                  <DropdownMenuItem variant="destructive" disabled={!canDelete} onClick={handleDelete}>
                     <IconTrash size={14} className="mr-2" />
                     Move to Trash
                   </DropdownMenuItem>
@@ -1087,12 +1112,14 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
       {/* create missing note dialog */}
       <Dialog open={!!taskConversion && taskConversion.id === note?.id} onOpenChange={(open) => { if (!open) setTaskConversion(null); }}>
         {taskConversion && taskConversion.id === note?.id && (
-          <DialogContent>
+          <DialogContent size="sm">
             <DialogHeader>
               <DialogTitle>Choose a task status</DialogTitle>
               <DialogDescription>The current note status is outside the task workflow. Choose a status before converting this note.</DialogDescription>
             </DialogHeader>
-            <ChoiceField label="New status" value={taskConversion.status} options={taskConversion.options} required onChange={(status) => setTaskConversion({ ...taskConversion, status })} />
+            <DialogBody>
+              <ChoiceField label="New status" value={taskConversion.status} options={taskConversion.options} required onChange={(status) => setTaskConversion({ ...taskConversion, status })} />
+            </DialogBody>
             <DialogFooter>
               <Button variant="outline" onClick={() => setTaskConversion(null)}>Cancel</Button>
               <Button onClick={() => {
@@ -1105,12 +1132,12 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
       </Dialog>
 
       <Dialog open={createModal !== null} onOpenChange={(o) => !o && setCreateModal(null)}>
-        <DialogContent>
+        <DialogContent size="sm">
           <DialogHeader>
             <DialogTitle>Create “{createModal}”?</DialogTitle>
             <DialogDescription>This note doesn’t exist yet. Create it now?</DialogDescription>
           </DialogHeader>
-          <div>
+          <DialogBody>
             <Field>
               <FieldLabel htmlFor="chibako-new-folder">Folder</FieldLabel>
               <Input
@@ -1120,7 +1147,7 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
                 placeholder="folder"
               />
             </Field>
-          </div>
+          </DialogBody>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateModal(null)}>
               Cancel
@@ -1133,55 +1160,55 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
       </Dialog>
       {/* bookmark dialog */}
       <Dialog open={bookmarkOpen} onOpenChange={setBookmarkOpen}>
-        <DialogContent>
-          <form onSubmit={submitBookmark} className="flex flex-col gap-4">
+        <DialogContent size={bookmark ? "md" : "sm"}>
+          <form onSubmit={submitBookmark} className="flex min-h-0 flex-1 flex-col">
             <DialogHeader>
               <DialogTitle>{bookmark ? "Edit bookmark" : "Bookmark note"}</DialogTitle>
               <DialogDescription>
                 {bookmark ? "Choose a group to organize this bookmark." : "Pick a group — or leave it in the default Bookmarks list."}
               </DialogDescription>
             </DialogHeader>
-            <Field>
-              <FieldLabel htmlFor="chibako-bm-group">Group</FieldLabel>
-              <Select
-                items={{ "": "No group", ...Object.fromEntries(bmGroups.map((g) => [g, g])), [NEW_GROUP_VALUE]: "New group…" }}
-                value={bmGroup}
-                onValueChange={(v) => { if (v !== null) setBmGroup(v); }}
-              >
-                <SelectTrigger size="sm" aria-label="Bookmark group" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">No group</SelectItem>
-                  {bmGroups.map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}
-                  <SelectSeparator />
-                  <SelectItem value={NEW_GROUP_VALUE}>New group…</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            {bmGroup === NEW_GROUP_VALUE && (
+            <DialogBody>
               <Field>
-                <FieldLabel htmlFor="chibako-bm-newgroup">New group name</FieldLabel>
-                <Input
-                  id="chibako-bm-newgroup"
-                  value={bmNewGroup}
-                  onChange={(e) => setBmNewGroup(e.target.value)}
-                  placeholder="e.g. Projects"
-                  maxLength={60}
-                  autoFocus
-                />
+                <FieldLabel htmlFor="chibako-bm-group">Group</FieldLabel>
+                <Select
+                  items={{ "": "No group", ...Object.fromEntries(bmGroups.map((g) => [g, g])), [NEW_GROUP_VALUE]: "New group…" }}
+                  value={bmGroup}
+                  onValueChange={(v) => { if (v !== null) setBmGroup(v); }}
+                >
+                  <SelectTrigger size="sm" aria-label="Bookmark group" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">No group</SelectItem>
+                    {bmGroups.map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}
+                    <SelectSeparator />
+                    <SelectItem value={NEW_GROUP_VALUE}>New group…</SelectItem>
+                  </SelectContent>
+                </Select>
               </Field>
-            )}
-            <DialogFooter className="flex items-center justify-between">
-              {bookmark ? (
-                <Button type="button" variant="outline" onClick={removeBookmark}>Remove bookmark</Button>
-              ) : (
-                <span />
+              {bmGroup === NEW_GROUP_VALUE && (
+                <Field>
+                  <FieldLabel htmlFor="chibako-bm-newgroup">New group name</FieldLabel>
+                  <Input
+                    id="chibako-bm-newgroup"
+                    value={bmNewGroup}
+                    onChange={(e) => setBmNewGroup(e.target.value)}
+                    placeholder="e.g. Projects"
+                    maxLength={60}
+                    autoFocus
+                  />
+                </Field>
               )}
-              <div className="flex gap-2">
-                <Button variant="outline" type="button" onClick={() => setBookmarkOpen(false)}>Cancel</Button>
-                <Button type="submit" loading={bmBusy}>{bookmark ? "Save" : "Bookmark"}</Button>
-              </div>
+            </DialogBody>
+            <DialogFooter>
+              {bookmark && (
+                <Button type="button" variant="ghost" className="text-destructive hover:text-destructive sm:mr-auto" onClick={removeBookmark}>
+                  Remove bookmark
+                </Button>
+              )}
+              <Button variant="outline" type="button" onClick={() => setBookmarkOpen(false)}>Cancel</Button>
+              <Button type="submit" loading={bmBusy}>{bookmark ? "Save" : "Bookmark"}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

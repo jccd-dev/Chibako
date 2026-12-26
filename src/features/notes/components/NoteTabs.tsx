@@ -13,15 +13,10 @@ import { usePointerDrag } from "@/components/dnd/use-pointer-drag";
 import { cn } from "@/lib/utils";
 import { noteTreeCache } from "@/features/notes/note-tree-cache";
 import { readTabs, restoreNoteTabs, saveTabs, type NoteTab } from "@/features/notes/note-tabs-state";
+import { isDeleteNavigationClaimed, noteIdFromPath, releaseDeleteNavigation } from "@/features/notes/note-delete-navigation";
 
 
 type NoteTabEvent = { id: string; title: string };
-
-function noteIdFromPath(pathname: string | null): string | null {
-  if (!pathname?.startsWith("/app/note/")) return null;
-  const id = pathname.slice("/app/note/".length).split("/")[0];
-  return id ? decodeURIComponent(id) : null;
-}
 
 export function NoteTabs() {
   const pathname = usePathname();
@@ -41,6 +36,7 @@ export function NoteTabs() {
   const activeIdRef = useRef(activeId);
   const tabsRef = useRef(tabs);
   useEffect(() => {
+    if (activeIdRef.current && activeIdRef.current !== activeId) releaseDeleteNavigation(activeIdRef.current);
     activeIdRef.current = activeId;
     tabsRef.current = tabs;
   });
@@ -63,7 +59,7 @@ export function NoteTabs() {
           });
           // The open note was deleted elsewhere (e.g. over MCP): leave its page.
           const active = activeIdRef.current;
-          if (active && active !== "new" && ids.size > 0 && !ids.has(active)) {
+          if (active && active !== "new" && ids.size > 0 && !ids.has(active) && !isDeleteNavigationClaimed(active)) {
             const rest = tabsRef.current.filter((tab) => tab.id === "new" || ids.has(tab.id));
             const index = tabsRef.current.findIndex((tab) => tab.id === active);
             const fallback = rest[Math.min(Math.max(index - 1, 0), rest.length - 1)];

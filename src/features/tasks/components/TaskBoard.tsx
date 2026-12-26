@@ -469,8 +469,8 @@ function Column({
           />
         )) : (
           <div className={cn("rounded-lg border border-dashed border-border px-2 py-5 text-center text-xs text-muted-foreground", isDropTarget && "invisible")}>
-            <p className="font-medium">Nothing here.</p>
-            <p className="mt-0.5">{droppable ? "Drag a task here." : "Tasks with an unlisted status show here."}</p>
+            <p className="font-medium">{!context.showCompleted && column.group === "done" ? "Completed tasks are hidden." : "Nothing here."}</p>
+            <p className="mt-0.5">{!context.showCompleted && column.group === "done" ? "Drag a task here to complete." : droppable ? "Drag a task here." : "Tasks with an unlisted status show here."}</p>
           </div>
         )}
         {results.more && <Button variant="outline" size="sm" className="shrink-0" onClick={results.loadMore}>Load more</Button>}
@@ -578,6 +578,7 @@ function CardTitle({ task, done }: { task: TaskResult; done: boolean }) {
 
 function propertyLabel(task: TaskResult, name: string) {
   const value = task.properties[name];
+  if (typeof value === "number") return String(value);
   return typeof value === "boolean" ? (value ? "Yes" : "No") : formatDate(textProperty(task, name));
 }
 

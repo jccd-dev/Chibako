@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/native-select";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -565,22 +566,24 @@ export function CollectionWorkspace({
             if (!open && !busy) setCreating(null);
           }}
         >
-          <DialogContent>
+          <DialogContent size="sm">
             <DialogHeader>
               <DialogTitle>New collection note</DialogTitle>
             </DialogHeader>
-            <label className="grid gap-1 text-sm">
-              Title
-              <Input
-                autoFocus
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && title.trim() && !busy)
-                    void create();
-                }}
-              />
-            </label>
+            <DialogBody>
+              <label className="grid gap-1.5 text-sm">
+                Title
+                <Input
+                  autoFocus
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && title.trim() && !busy)
+                      void create();
+                  }}
+                />
+              </label>
+            </DialogBody>
             <DialogFooter>
               <Button
                 variant="outline"
@@ -590,6 +593,7 @@ export function CollectionWorkspace({
                 Cancel
               </Button>
               <Button
+                loading={busy}
                 disabled={busy || !title.trim()}
                 onClick={() => void create()}
               >

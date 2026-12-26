@@ -489,7 +489,7 @@ export function TaskTable({ context, sort, dir, onSort }: {
         <div className="grid min-h-48 place-items-center rounded-xl bg-[var(--task-tray)] p-6 text-center">
           <div>
             <p className="text-sm font-medium text-foreground">No tasks match these filters</p>
-            <p className="mt-1 text-xs text-muted-foreground">Create a task or adjust your active filters.</p>
+            <p className="mt-1 text-xs text-muted-foreground">{context.showCompleted ? "Create a task or adjust your active filters." : "Create a task, adjust your filters, or show completed tasks."}</p>
           </div>
         </div>
       )}

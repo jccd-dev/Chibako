@@ -1,7 +1,7 @@
 "use client";
 
 import { useHydrated } from "@/lib/use-hydrated";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 interface ShortcutRow {
   keys: string[];
@@ -96,15 +96,15 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[80dvh] flex-col gap-0 sm:max-w-md">
-        <DialogHeader className="shrink-0 pb-3">
+      <DialogContent size="md" className="max-h-[80dvh]">
+        <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>
             Everything works from the keyboard. Most shortcuts also have a toolbar button.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto pr-1">
+        <DialogBody className="gap-5 pb-5">
           {SECTIONS.map((section) => (
             <section key={section.title} aria-label={section.title}>
               <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -138,7 +138,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
               ))}
             </ul>
           </section>
-        </div>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

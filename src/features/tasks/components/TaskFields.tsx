@@ -16,6 +16,7 @@ import { PASTEL_TONE_CLASSES, priorityTone, statusTone } from "./task-tones";
 import { DateInput } from "@/components/ui/date-inputs";
 import {
   AlertDialog,
+  AlertDialogBody,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -100,7 +101,9 @@ export function TaskFields({ props, definitions, onChange, chooseProject }: {
                 &ldquo;{status}&rdquo; isn&rsquo;t a status {statusScope(labels.get(project))}. Pick one before converting this note.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <ChoiceField label="New status" value={converting} options={statusesFor(project).map((s) => s.name)} required onChange={setConverting} />
+            <AlertDialogBody>
+              <ChoiceField label="New status" value={converting} options={statusesFor(project).map((s) => s.name)} required onChange={setConverting} />
+            </AlertDialogBody>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
               <Button onClick={() => { onChange({ type: "task", status: converting }); setConverting(null); }}>Turn into task</Button>
@@ -141,9 +144,11 @@ export function MoveTask({ props, definitions: { projects, defs }, onChange }: {
                 {needsStatus ? <>&ldquo;{status}&rdquo; isn&rsquo;t a status {statusScope(labels.get(target.project))}, so pick a new one.</> : "Choose the task page this task belongs to."}
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <ChoiceField label="Task page" value={target.project} options={["", ...labels.keys()]} labels={labels} emptyLabel={NO_TASK_PAGE} required
-              onChange={(next) => setTarget({ project: next, status: statusesFor(next)[0] ?? "" })} />
-            {needsStatus && <ChoiceField label="New status" value={target.status} options={statuses} required onChange={(next) => setTarget({ ...target, status: next })} />}
+            <AlertDialogBody>
+              <ChoiceField label="Task page" value={target.project} options={["", ...labels.keys()]} labels={labels} emptyLabel={NO_TASK_PAGE} required
+                onChange={(next) => setTarget({ project: next, status: statusesFor(next)[0] ?? "" })} />
+              {needsStatus && <ChoiceField label="New status" value={target.status} options={statuses} required onChange={(next) => setTarget({ ...target, status: next })} />}
+            </AlertDialogBody>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
               <Button disabled={target.project === project}

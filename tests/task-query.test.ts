@@ -7,6 +7,7 @@ import { getDb } from "../src/lib/db";
 import { createNote, updateNote } from "../src/lib/notes";
 import { configureProject, enableProject } from "../src/features/tasks/projects";
 import { countTaskColumns, queryDatedNotes, queryTasks, taskFolders, taskProperties, type TaskQuery } from "../src/features/tasks/tasks";
+import { taskFilterSchema } from "../src/features/tasks/task-query-schema";
 
 const vault = mkdtempSync(join(tmpdir(), "chibako-task-query-"));
 process.env.CHIBAKO_DATA_DIR = vault;
@@ -103,4 +104,47 @@ test("card properties list what tasks in scope hold, project fields first", () =
     { name: "Due date", type: "date" }, { name: "effort", type: "number" }, { name: "zed", type: "list" },
   ]);
   assert.deepEqual(taskProperties({ view: "inbox" }).map((p) => p.name), ["elsewhere"]);
+});
+
+test("completed filter keeps unknown and undated open tasks and validates REST schema", () => {
+  const project = createNote({ title: "Completion project" });
+  enableProject(project.id);
+  const task = (title: string, properties: Record<string, string>) =>
+    createNote({ title, folder: "Completion", properties: { type: "task", ...properties } });
+  task("c-unknown-proj", { task_project_id: project.id, status: "Not started" });
+  configureProject(project.id, {
+    statuses: [
+      { name: "Backlog", group: "todo" },
+      { name: "Shipped", group: "done" },
+    ],
+    fields: [],
+  }, 1);
+  task("c-open-inbox", { status: "Not started" });
+  task("c-done-inbox", { status: "Done" });
+  task("c-unknown-inbox", { status: "Waiting vendor" });
+  task("c-undated-missing", {});
+  task("c-open-proj", { task_project_id: project.id, status: "Backlog" });
+  task("c-done-proj", { task_project_id: project.id, status: "Shipped" });
+
+  assert.deepEqual(
+    titles({ view: "all", folder: "Completion", completed: false }),
+    ["c-open-inbox", "c-open-proj", "c-undated-missing", "c-unknown-inbox", "c-unknown-proj"],
+  );
+  assert.deepEqual(
+    titles({ view: "all", folder: "Completion", completed: true }),
+    ["c-done-inbox", "c-done-proj"],
+  );
+  assert.deepEqual(
+    countTaskColumns({ view: "all", folder: "Completion", completed: false }),
+    { columns: { todo: 2 }, other: 3 },
+  );
+  assert.deepEqual(
+    countTaskColumns({ view: "all", folder: "Completion", completed: true }),
+    { columns: { done: 2 }, other: 0 },
+  );
+
+  assert.equal(taskFilterSchema.parse({ completed: "false" }).completed, false);
+  assert.equal(taskFilterSchema.parse({ completed: "true" }).completed, true);
+  assert.equal(taskFilterSchema.parse({}).completed, undefined);
+  assert.equal(taskFilterSchema.safeParse({ completed: "maybe" }).success, false);
 });

@@ -19,10 +19,10 @@ async function authenticate(page: Page): Promise<void> {
   await page.goto("/app/note");
 }
 
-async function createNote(request: APIRequestContext, title: string, folder = ""): Promise<{ id: string }> {
+async function createNote(request: APIRequestContext, title: string, folder = ""): Promise<{ id: string; title: string }> {
   const res = await request.post("/api/notes", { data: { title, folder, content: `# ${title}\n\nbody` } });
   expect(res.ok()).toBeTruthy();
-  return (await res.json()).note as { id: string };
+  return (await res.json()).note;
 }
 
 test("clicking a folder points New file at that folder", async ({ page }) => {
@@ -279,6 +279,27 @@ test("cmd-click multi-select purges several trashed files at once", async ({ pag
   }).toBe(false);
 });
 
+test("shift-click in Trash purges only the selected range in displayed order", async ({ page }) => {
+  await authenticate(page);
+  const prefix = `Trash range ${Date.now()}`;
+  for (const suffix of ["A", "B", "C", "D"]) {
+    const note = await createNote(page.request, `${prefix} ${suffix}`);
+    expect((await page.request.delete(`/api/notes/${note.id}`)).ok()).toBeTruthy();
+  }
+  await page.goto("/app/note");
+  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  const rows = page.getByText(new RegExp(`^${prefix} [A-D]$`));
+  await expect(rows).toHaveCount(4);
+  const survivor = await rows.last().innerText();
+  await rows.nth(2).click();
+  await rows.first().click({ modifiers: ["Shift"] });
+  await page.getByRole("button", { name: "Delete forever", exact: true }).click();
+  const confirm = page.getByRole("alertdialog");
+  await expect(confirm.getByRole("heading")).toHaveText("Delete 3 files forever?");
+  await confirm.getByRole("button", { name: "Delete forever" }).click();
+  await expect(rows).toHaveText([survivor]);
+});
+
 test("opening a nested note reveals it and Collapse folders closes the tree", async ({ page }) => {
   await authenticate(page);
   const stamp = Date.now().toString(36);
@@ -466,4 +487,89 @@ test("a closed sidebar and Note details panel stay closed through a refresh, wit
   await page.reload();
   await expect(details).toBeVisible();
   await expect(page.getByRole("button", { name: "Hide left sidebar" })).toBeVisible();
+});
+
+test("deleting the open note picks next visible same-folder sibling, then previous, then /app/note, and preserves undo", async ({ page }) => {
+  await authenticate(page);
+  const stamp = Date.now().toString(36);
+  const folder = `DeleteNav ${stamp}`;
+  const a = await createNote(page.request, `A-${stamp}`, folder);
+  const b = await createNote(page.request, `B-${stamp}`, folder);
+  const c = await createNote(page.request, `C-${stamp}`, folder);
+  const d = await createNote(page.request, `D-${stamp}`, folder);
+  const other = await createNote(page.request, `Other-${stamp}`, `Elsewhere ${stamp}`);
+
+  await page.evaluate(() => localStorage.removeItem("chibako_note_tabs"));
+  await page.goto(`/app/note/${b.id}`);
+  const sidebar = page.getByRole("navigation", { name: "Files and folders" });
+  const tree = sidebar.locator("[data-file-tree='true']");
+
+  // Deleting an unrelated note keeps the current route.
+  await tree.getByRole("button", { name: `Elsewhere ${stamp}`, exact: true }).click();
+  await tree.getByRole("button", { name: `Actions for ${other.title}` }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.locator('[role="alertdialog"]').getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page).toHaveURL(`/app/note/${b.id}`);
+
+  // Single delete from Sidebar of open B -> next sibling C.
+  await tree.getByRole("button", { name: `Actions for ${b.title}` }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.locator('[role="alertdialog"]').getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page).toHaveURL(`/app/note/${c.id}`);
+  await expect(page.getByRole("tab", { name: b.title })).toHaveCount(0);
+
+  // Bulk delete of open C + sibling D -> previous surviving sibling A.
+  await tree.getByRole("link", { name: c.title, exact: true }).click({ modifiers: ["Meta"] });
+  await tree.getByRole("link", { name: d.title, exact: true }).click({ modifiers: ["Meta"] });
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.locator('[role="alertdialog"]').getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page).toHaveURL(`/app/note/${a.id}`);
+
+  // NoteClient delete of last note A -> /app/note empty state, and Undo restores A.
+  await page.getByRole("button", { name: "Note actions" }).click();
+  await page.getByRole("menuitem", { name: "Move to Trash" }).click();
+  await expect(page).toHaveURL("/app/note");
+  await expect(page.getByText("No note open")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).last().click();
+  await expect(page).toHaveURL(`/app/note/${a.id}`);
+});
+
+test("shift-click selects inclusive visible sidebar range forward, backward, additively, skipping collapsed rows", async ({ page }) => {
+  await authenticate(page);
+  const stamp = Date.now().toString(36);
+  const parent = `Range ${stamp}`;
+  const hiddenFolder = `${parent}/Collapsed`;
+  const a = await createNote(page.request, `01-a-${stamp}`, parent);
+  const b = await createNote(page.request, `02-b-${stamp}`, parent);
+  const c = await createNote(page.request, `03-c-${stamp}`, parent);
+  const hidden = await createNote(page.request, `00-hidden-${stamp}`, hiddenFolder);
+
+  await page.goto(`/app/note/${a.id}`);
+  const sidebar = page.getByRole("navigation", { name: "Files and folders" });
+  const tree = sidebar.locator("[data-file-tree='true']");
+  const rowLink = (title: string) => tree.getByRole("link", { name: title, exact: true });
+  await expect(rowLink(a.title)).toBeVisible();
+  await expect(rowLink(c.title)).toBeVisible();
+  // Ensure nested folder stays collapsed.
+  await expect(rowLink(hidden.title)).toHaveCount(0);
+
+  // Ordinary click sets anchor on A; Shift-click C selects A, B, C (skipping collapsed hidden).
+  await rowLink(a.title).click();
+  await rowLink(c.title).click({ modifiers: ["Shift"] });
+  await expect(page.getByText("3 selected")).toBeVisible();
+  await expect(tree.locator("[data-tree-note-id][data-accented]")).toHaveCount(3);
+
+  // Backward range from modifier anchor on C -> B selects B, C.
+  await rowLink(c.title).click({ modifiers: ["Meta"] });
+  await rowLink(c.title).click({ modifiers: ["Meta"] });
+  await rowLink(b.title).click({ modifiers: ["Shift"] });
+  await expect(page.getByText("2 selected")).toBeVisible();
+
+  // Modifier+Shift is additive: add A while keeping B, C selected.
+  await rowLink(a.title).click({ modifiers: ["Meta", "Shift"] });
+  await expect(page.getByText("3 selected")).toBeVisible();
+
+  // Switching to Trash clears selection and keeps Trash separate.
+  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  await expect(page.getByText("3 selected")).toHaveCount(0);
 });
