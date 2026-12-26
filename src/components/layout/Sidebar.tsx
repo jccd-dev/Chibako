@@ -45,7 +45,7 @@ import { railItemClass } from "@/components/layout/rail-item";
 import { resetOpenTasks } from "@/components/layout/MobileNav";
 import { Input } from "@/components/ui/input";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuGroup, ContextMenuItem } from "@/components/ui/context-menu";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -994,58 +994,64 @@ export function Sidebar({ collapsed, mobile, mobileOpen, onMobileOpenChange, onE
     )}
 
     <Dialog open={action !== null} onOpenChange={open => { if (!open && !busy) setAction(null); }}>
-      <DialogContent><form onSubmit={submit} className="flex flex-col gap-4">
+      <DialogContent size="sm"><form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
         <DialogHeader><DialogTitle>{action?.mode === "create" ? "New" : action?.mode === "rename" ? "Rename" : "Move"} {action?.item.type === "folder" ? "folder" : "file"}</DialogTitle></DialogHeader>
-        <FieldGroup>
-          {action?.mode !== "move" && <Field data-invalid={!!error}><FieldLabel htmlFor="item-name">Name</FieldLabel><Input id="item-name" autoFocus value={name} onChange={e => setName(e.target.value)} aria-invalid={!!error} maxLength={120} /></Field>}
-          {action?.mode !== "rename" && <Field><FieldLabel htmlFor="item-parent">Folder</FieldLabel>{folderPicker(parent, setParent, action?.mode === "move" ? action.item : undefined, "item-parent")}</Field>}
-          {error && <FieldError>{error}</FieldError>}
-        </FieldGroup>
-        <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setAction(null)}>Cancel</Button><Button type="submit" loading={busy}>{busy ? "Saving…" : action?.mode === "move" ? "Move" : action?.mode === "rename" ? "Rename" : "Create"}</Button></DialogFooter>
+        <DialogBody>
+          <FieldGroup>
+            {action?.mode !== "move" && <Field data-invalid={!!error}><FieldLabel htmlFor="item-name">Name</FieldLabel><Input id="item-name" autoFocus value={name} onChange={e => setName(e.target.value)} aria-invalid={!!error} maxLength={120} /></Field>}
+            {action?.mode !== "rename" && <Field><FieldLabel htmlFor="item-parent">Folder</FieldLabel>{folderPicker(parent, setParent, action?.mode === "move" ? action.item : undefined, "item-parent")}</Field>}
+            {error && <FieldError>{error}</FieldError>}
+          </FieldGroup>
+        </DialogBody>
+        <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setAction(null)}>Cancel</Button><Button type="submit" loading={busy}>{busy ? "Saving…" : action?.mode === "move" ? "Move" : action?.mode === "rename" ? "Rename" : "Create"}</Button></DialogFooter>
       </form></DialogContent>
     </Dialog>
 
     <Dialog open={bulkMoveOpen} onOpenChange={open => { if (!open && !busy) setBulkMoveOpen(false); }}>
-      <DialogContent><form onSubmit={async e => {
+      <DialogContent size="sm"><form onSubmit={async e => {
         e.preventDefault();
         if (await bulk({ action: "move", ids: [...selected], folder: bulkMoveParent }, "Could not move files.")) setBulkMoveOpen(false);
-      }} className="flex flex-col gap-4">
+      }} className="flex min-h-0 flex-1 flex-col">
         <DialogHeader><DialogTitle>Move {selected.size} files</DialogTitle></DialogHeader>
-        <FieldGroup><Field><FieldLabel htmlFor="bulk-parent">Folder</FieldLabel>{folderPicker(bulkMoveParent, setBulkMoveParent, undefined, "bulk-parent")}</Field></FieldGroup>
+        <DialogBody>
+          <FieldGroup><Field><FieldLabel htmlFor="bulk-parent">Folder</FieldLabel>{folderPicker(bulkMoveParent, setBulkMoveParent, undefined, "bulk-parent")}</Field></FieldGroup>
+        </DialogBody>
         <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setBulkMoveOpen(false)}>Cancel</Button><Button type="submit" loading={busy}>{busy ? "Moving…" : "Move"}</Button></DialogFooter>
       </form></DialogContent>
     </Dialog>
 
     <Dialog open={bookmarkDialog !== null} onOpenChange={open => { if (!open) setBookmarkDialog(null); }}>
-      <DialogContent><form onSubmit={submitBookmark} className="flex flex-col gap-4">
+      <DialogContent size="sm"><form onSubmit={submitBookmark} className="flex min-h-0 flex-1 flex-col">
         <DialogHeader><DialogTitle>Bookmark</DialogTitle></DialogHeader>
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="bm-group">Group</FieldLabel>
-            <Select
-              items={{ "": "No group", ...Object.fromEntries(bookmarkGroupNames.map((g) => [g, g])), "__new__": "New group…" }}
-              value={bookmarkDialog?.group ?? ""}
-              onValueChange={(v) => { if (v !== null) setBookmarkDialog(d => d ? { ...d, group: v } : d); }}
-            >
-              <SelectTrigger size="sm" aria-label="Bookmark group" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">No group</SelectItem>
-                {bookmarkGroupNames.map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}
-                <SelectSeparator />
-                <SelectItem value="__new__">New group…</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          {bookmarkDialog?.group === "__new__" && (
+        <DialogBody>
+          <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="bm-newgroup">New group name</FieldLabel>
-              <Input id="bm-newgroup" value={bmNewGroup} placeholder="e.g. Projects" maxLength={60}
-                onChange={e => setBmNewGroup(e.target.value)} autoFocus />
+              <FieldLabel htmlFor="bm-group">Group</FieldLabel>
+              <Select
+                items={{ "": "No group", ...Object.fromEntries(bookmarkGroupNames.map((g) => [g, g])), "__new__": "New group…" }}
+                value={bookmarkDialog?.group ?? ""}
+                onValueChange={(v) => { if (v !== null) setBookmarkDialog(d => d ? { ...d, group: v } : d); }}
+              >
+                <SelectTrigger size="sm" aria-label="Bookmark group" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">No group</SelectItem>
+                  {bookmarkGroupNames.map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}
+                  <SelectSeparator />
+                  <SelectItem value="__new__">New group…</SelectItem>
+                </SelectContent>
+              </Select>
             </Field>
-          )}
-        </FieldGroup>
+            {bookmarkDialog?.group === "__new__" && (
+              <Field>
+                <FieldLabel htmlFor="bm-newgroup">New group name</FieldLabel>
+                <Input id="bm-newgroup" value={bmNewGroup} placeholder="e.g. Projects" maxLength={60}
+                  onChange={e => setBmNewGroup(e.target.value)} autoFocus />
+              </Field>
+            )}
+          </FieldGroup>
+        </DialogBody>
         <DialogFooter>
           <Button variant="outline" type="button" onClick={() => setBookmarkDialog(null)}>Cancel</Button>
           <Button type="submit" loading={busy}>Save bookmark</Button>

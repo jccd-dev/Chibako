@@ -25,6 +25,7 @@ import {
 } from "@/features/notes/note-delete-navigation";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -1111,12 +1112,14 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
       {/* create missing note dialog */}
       <Dialog open={!!taskConversion && taskConversion.id === note?.id} onOpenChange={(open) => { if (!open) setTaskConversion(null); }}>
         {taskConversion && taskConversion.id === note?.id && (
-          <DialogContent>
+          <DialogContent size="sm">
             <DialogHeader>
               <DialogTitle>Choose a task status</DialogTitle>
               <DialogDescription>The current note status is outside the task workflow. Choose a status before converting this note.</DialogDescription>
             </DialogHeader>
-            <ChoiceField label="New status" value={taskConversion.status} options={taskConversion.options} required onChange={(status) => setTaskConversion({ ...taskConversion, status })} />
+            <DialogBody>
+              <ChoiceField label="New status" value={taskConversion.status} options={taskConversion.options} required onChange={(status) => setTaskConversion({ ...taskConversion, status })} />
+            </DialogBody>
             <DialogFooter>
               <Button variant="outline" onClick={() => setTaskConversion(null)}>Cancel</Button>
               <Button onClick={() => {
@@ -1129,12 +1132,12 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
       </Dialog>
 
       <Dialog open={createModal !== null} onOpenChange={(o) => !o && setCreateModal(null)}>
-        <DialogContent>
+        <DialogContent size="sm">
           <DialogHeader>
             <DialogTitle>Create “{createModal}”?</DialogTitle>
             <DialogDescription>This note doesn’t exist yet. Create it now?</DialogDescription>
           </DialogHeader>
-          <div>
+          <DialogBody>
             <Field>
               <FieldLabel htmlFor="chibako-new-folder">Folder</FieldLabel>
               <Input
@@ -1144,7 +1147,7 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
                 placeholder="folder"
               />
             </Field>
-          </div>
+          </DialogBody>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateModal(null)}>
               Cancel
@@ -1157,55 +1160,55 @@ export function NoteClient({ initial, taskPage = false, allNotes: initialAll, dr
       </Dialog>
       {/* bookmark dialog */}
       <Dialog open={bookmarkOpen} onOpenChange={setBookmarkOpen}>
-        <DialogContent>
-          <form onSubmit={submitBookmark} className="flex flex-col gap-4">
+        <DialogContent size={bookmark ? "md" : "sm"}>
+          <form onSubmit={submitBookmark} className="flex min-h-0 flex-1 flex-col">
             <DialogHeader>
               <DialogTitle>{bookmark ? "Edit bookmark" : "Bookmark note"}</DialogTitle>
               <DialogDescription>
                 {bookmark ? "Choose a group to organize this bookmark." : "Pick a group — or leave it in the default Bookmarks list."}
               </DialogDescription>
             </DialogHeader>
-            <Field>
-              <FieldLabel htmlFor="chibako-bm-group">Group</FieldLabel>
-              <Select
-                items={{ "": "No group", ...Object.fromEntries(bmGroups.map((g) => [g, g])), [NEW_GROUP_VALUE]: "New group…" }}
-                value={bmGroup}
-                onValueChange={(v) => { if (v !== null) setBmGroup(v); }}
-              >
-                <SelectTrigger size="sm" aria-label="Bookmark group" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">No group</SelectItem>
-                  {bmGroups.map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}
-                  <SelectSeparator />
-                  <SelectItem value={NEW_GROUP_VALUE}>New group…</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            {bmGroup === NEW_GROUP_VALUE && (
+            <DialogBody>
               <Field>
-                <FieldLabel htmlFor="chibako-bm-newgroup">New group name</FieldLabel>
-                <Input
-                  id="chibako-bm-newgroup"
-                  value={bmNewGroup}
-                  onChange={(e) => setBmNewGroup(e.target.value)}
-                  placeholder="e.g. Projects"
-                  maxLength={60}
-                  autoFocus
-                />
+                <FieldLabel htmlFor="chibako-bm-group">Group</FieldLabel>
+                <Select
+                  items={{ "": "No group", ...Object.fromEntries(bmGroups.map((g) => [g, g])), [NEW_GROUP_VALUE]: "New group…" }}
+                  value={bmGroup}
+                  onValueChange={(v) => { if (v !== null) setBmGroup(v); }}
+                >
+                  <SelectTrigger size="sm" aria-label="Bookmark group" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">No group</SelectItem>
+                    {bmGroups.map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}
+                    <SelectSeparator />
+                    <SelectItem value={NEW_GROUP_VALUE}>New group…</SelectItem>
+                  </SelectContent>
+                </Select>
               </Field>
-            )}
-            <DialogFooter className="flex items-center justify-between">
-              {bookmark ? (
-                <Button type="button" variant="outline" onClick={removeBookmark}>Remove bookmark</Button>
-              ) : (
-                <span />
+              {bmGroup === NEW_GROUP_VALUE && (
+                <Field>
+                  <FieldLabel htmlFor="chibako-bm-newgroup">New group name</FieldLabel>
+                  <Input
+                    id="chibako-bm-newgroup"
+                    value={bmNewGroup}
+                    onChange={(e) => setBmNewGroup(e.target.value)}
+                    placeholder="e.g. Projects"
+                    maxLength={60}
+                    autoFocus
+                  />
+                </Field>
               )}
-              <div className="flex gap-2">
-                <Button variant="outline" type="button" onClick={() => setBookmarkOpen(false)}>Cancel</Button>
-                <Button type="submit" loading={bmBusy}>{bookmark ? "Save" : "Bookmark"}</Button>
-              </div>
+            </DialogBody>
+            <DialogFooter>
+              {bookmark && (
+                <Button type="button" variant="ghost" className="text-destructive hover:text-destructive sm:mr-auto" onClick={removeBookmark}>
+                  Remove bookmark
+                </Button>
+              )}
+              <Button variant="outline" type="button" onClick={() => setBookmarkOpen(false)}>Cancel</Button>
+              <Button type="submit" loading={bmBusy}>{bookmark ? "Save" : "Bookmark"}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

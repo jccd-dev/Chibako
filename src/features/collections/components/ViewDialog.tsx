@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/native-select";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -57,10 +58,11 @@ export function ViewDialog({
         if (!open && !busy) onClose();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>{view ? "Edit view" : "Create view"}</DialogTitle>
         </DialogHeader>
+        <DialogBody>
         <label className="grid gap-1 text-sm">
           View name
           <Input
@@ -307,13 +309,14 @@ export function ViewDialog({
           </Button>
         </fieldset>
         {error && (
-          <p role="alert" className="text-sm text-muted-foreground">
+          <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
         )}
+        </DialogBody>
         <DialogFooter>
           {onDelete && (
-            <Button variant="destructive" disabled={busy} onClick={onDelete}>
+            <Button variant="destructive" className="sm:mr-auto" disabled={busy} onClick={onDelete}>
               Delete view
             </Button>
           )}
@@ -321,6 +324,7 @@ export function ViewDialog({
             Cancel
           </Button>
           <Button
+            loading={busy}
             disabled={busy || !!error || !draft.name.trim()}
             onClick={() => onSave({ ...draft, name: draft.name.trim() })}
           >

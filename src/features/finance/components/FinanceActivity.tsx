@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogDescription,
@@ -294,17 +296,14 @@ export function FinanceTransactionDetails({
         if (!open && !activity.busy) onClose();
       }}
     >
-      <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl motion-reduce:animate-none"
-        showCloseButton={false}
-      >
-        <DialogHeader className="shrink-0 border-b border-border p-4">
+      <DialogContent size="xl" showCloseButton={false}>
+        <DialogHeader>
           <DialogTitle>Transaction details</DialogTitle>
           <DialogDescription>
             Dated financial activity. Correct mistakes together.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-4 sm:p-6">
+        <DialogBody className="gap-6 sm:p-6">
           {inspectionError ? (
             <Alert>
               <AlertDescription>
@@ -557,18 +556,16 @@ export function FinanceTransactionDetails({
               onSaved={(id) => void inspect(id)}
             />
           )}
-        </div>
-        <div className="shrink-0 border-t border-border p-4">
-          <div className="flex justify-end">
-            <Button
-              variant="outline"
-              disabled={activity.busy}
-              onClick={onClose}
-            >
-              Close details
-            </Button>
-          </div>
-        </div>
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            variant="outline"
+            disabled={activity.busy}
+            onClick={onClose}
+          >
+            Close details
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

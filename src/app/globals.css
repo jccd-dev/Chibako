@@ -19,8 +19,8 @@
   --muted-foreground: oklch(0.43 0.014 145);
   --accent: oklch(0.91 0.018 140);
   --accent-foreground: var(--foreground);
-  --destructive: oklch(0.6407 0.0638 18.9712);
-  --destructive-foreground: var(--primary-foreground);
+  --destructive: oklch(0.51 0.165 22);
+  --destructive-foreground: oklch(0.985 0.003 120);
   --mark: oklch(0.92 0.08 215);
   --success: oklch(0.58 0.12 155);
   --warning: oklch(0.68 0.12 75);
@@ -146,8 +146,8 @@ html[data-note-font="existing"] {
   --muted-foreground: #b6b8b4;
   --accent: #2b2b2e;
   --accent-foreground: var(--foreground);
-  --destructive: oklch(0.4546 0.0773 20.5333);
-  --destructive-foreground: var(--foreground);
+  --destructive: oklch(0.75 0.135 22);
+  --destructive-foreground: var(--background);
   --mark: oklch(0.3 0.05 215);
   --success: oklch(0.74 0.13 155);
   --warning: oklch(0.82 0.13 80);

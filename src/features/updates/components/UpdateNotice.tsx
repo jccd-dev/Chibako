@@ -6,6 +6,7 @@ import { ActivityOrb } from "@/components/LoadingStatus";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -65,37 +66,39 @@ export function UpdateStatusDialog({
   const installed = view.currentVersion ? `v${view.currentVersion}` : "Unknown";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Update available</DialogTitle>
           <DialogDescription>
             Chibako can install {latest ? `version ${latest.version}` : "a new version"} over the running version.
           </DialogDescription>
         </DialogHeader>
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-md border border-border bg-muted/40 p-2 text-xs">
-          <dt className="text-muted-foreground">Installed</dt>
-          <dd className="text-right font-medium">{installed}</dd>
-          <dt className="text-muted-foreground">Available</dt>
-          <dd className="text-right font-medium">{latest ? `v${latest.version}` : "—"}</dd>
-        </dl>
-        {notes ? (
-          <div className="rounded-md border border-border p-2 text-xs">
-            <p className="mb-1 font-medium text-muted-foreground">Release notes</p>
-            <p className="max-h-28 overflow-y-auto">{notes}</p>
-          </div>
-        ) : null}
-        <p className="text-xs text-muted-foreground">{UPDATE_RESTART_NOTICE}</p>
-        {latest?.url ? (
-          <a
-            href={latest.url}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 self-start text-xs text-primary underline underline-offset-4 hover:text-foreground"
-          >
-            View release notes
-            <IconExternalLink className="size-3" aria-hidden />
-          </a>
-        ) : null}
+        <DialogBody className="gap-3">
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-md border border-border bg-muted/40 p-3 text-xs">
+            <dt className="text-muted-foreground">Installed</dt>
+            <dd className="text-right font-medium">{installed}</dd>
+            <dt className="text-muted-foreground">Available</dt>
+            <dd className="text-right font-medium">{latest ? `v${latest.version}` : "—"}</dd>
+          </dl>
+          {notes ? (
+            <div className="rounded-md border border-border p-3 text-xs">
+              <p className="mb-1 font-medium text-muted-foreground">Release notes</p>
+              <p className="max-h-28 overflow-y-auto leading-relaxed">{notes}</p>
+            </div>
+          ) : null}
+          <p className="text-xs leading-relaxed text-muted-foreground">{UPDATE_RESTART_NOTICE}</p>
+          {latest?.url ? (
+            <a
+              href={latest.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 self-start text-xs text-primary underline underline-offset-4 hover:text-foreground"
+            >
+              View release notes
+              <IconExternalLink className="size-3" aria-hidden />
+            </a>
+          ) : null}
+        </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button onClick={onConfirm} loading={submitting}>
@@ -121,8 +124,8 @@ function UpdateReloadButton({ version }: { version: string }) {
         Reload Chibako
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
+        <DialogContent size="sm">
+          <DialogHeader className="border-b-0 py-5">
             <DialogTitle>Reload Chibako?</DialogTitle>
             <DialogDescription>
               Chibako {version} is installed and running. Reloading loads the new version, but anything you

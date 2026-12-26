@@ -234,24 +234,26 @@ export function CommandPalette() {
   const noMatches = searching && !busy && !error && !notes.length && !suggestions.length && parsed.text;
   return (
     <Dialog open={open} onOpenChange={value => value ? setOpen(true) : close()}>
-      <DialogContent showCloseButton={false} className="sm:max-w-lg">
+      <DialogContent size="lg" showCloseButton={false}>
         <DialogTitle className="sr-only">Command palette</DialogTitle>
-        <Input
-          ref={inputRef}
-          placeholder="Search notes or type a command…"
-          value={q}
-          onChange={(e) => { setQ(e.target.value); setIdx(0); }}
-          onKeyDown={onKey}
-          role="combobox"
-          aria-expanded={open}
-          aria-controls="command-results"
-          aria-activedescendant={flat[idx] ? `command-${flat[idx].key}` : undefined}
-          aria-autocomplete="list"
-          aria-label="Command palette"
-        />
-        {busy && <LoadingStatus state="searching" className="px-3 text-xs">Searching notes…</LoadingStatus>}
-        {error && <p role="alert" className="px-3 text-sm text-destructive">{error}</p>}
-        <div className="max-h-96 overflow-y-auto p-1.5" role="listbox" id="command-results" aria-busy={busy}>
+        <div className="border-b border-border/60 p-3">
+          <Input
+            ref={inputRef}
+            placeholder="Search notes or type a command…"
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setIdx(0); }}
+            onKeyDown={onKey}
+            role="combobox"
+            aria-expanded={open}
+            aria-controls="command-results"
+            aria-activedescendant={flat[idx] ? `command-${flat[idx].key}` : undefined}
+            aria-autocomplete="list"
+            aria-label="Command palette"
+          />
+        </div>
+        {busy && <LoadingStatus state="searching" className="px-4 pt-2 text-xs">Searching notes…</LoadingStatus>}
+        {error && <p role="alert" className="px-4 pt-2 text-sm text-destructive">{error}</p>}
+        <div className="max-h-96 overflow-y-auto overscroll-contain p-2" role="listbox" id="command-results" aria-busy={busy}>
           {!searching && (
             <p className="px-3 pb-2 pt-1 text-xs text-muted-foreground">
               Search titles and note content. Tip: <code>note:</code> matches titles only, <code>folder:Name</code> limits to a folder, and <code>project:</code>, <code>type:</code>, <code>status:</code> and <code>priority:</code> filter tasks.
@@ -264,7 +266,7 @@ export function CommandPalette() {
           )}
           {flat.map((item, i) => itemRow(item, i))}
         </div>
-        <p className="border-t border-border px-4 py-1.5 text-[11px] text-muted-foreground">
+        <p className="border-t border-border/60 bg-[color-mix(in_oklch,var(--popover)_96%,var(--foreground)_4%)] px-4 py-2 text-[11px] text-muted-foreground">
           ↑↓ navigate · ↵ open · esc close
         </p>
       </DialogContent>

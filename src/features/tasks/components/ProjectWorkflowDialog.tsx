@@ -12,7 +12,7 @@ import { usePointerDrag } from "@/components/dnd/use-pointer-drag";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { PASTEL_TONE_CLASSES, statusTone } from "./task-tones";
 
@@ -79,7 +79,7 @@ export function ProjectWorkflowDialog({ project, defs, onClose, onSaved }: {
 
   const { drag, start, overlayRef } = usePointerDrag<StatusRow, number>({
     resolveTarget: (point) => rowSlotAt(listRef.current, point.y),
-    scrollContainers: () => [listRef.current?.closest<HTMLElement>('[data-slot="dialog-content"]') ?? null],
+    scrollContainers: () => [listRef.current?.closest<HTMLElement>('[data-slot="dialog-body"]') ?? listRef.current?.closest<HTMLElement>('[data-slot="dialog-content"]') ?? null],
     positionOverlay: (point, origin) => ({ x: origin.rect.left, y: point.y - origin.offsetY }),
     onDrop: ({ item, target }) => {
       if (target !== null) moveStatus(statuses.findIndex((s) => s.id === item.id), target);
@@ -168,11 +168,12 @@ export function ProjectWorkflowDialog({ project, defs, onClose, onSaved }: {
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving && !drag) onClose(); }}>
-      <DialogContent ref={dialogRef} className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-lg">
+      <DialogContent ref={dialogRef} size="lg">
         <DialogHeader>
           <DialogTitle>Task page workflow</DialogTitle>
           <DialogDescription>Each status counts as Not started, In progress or Done across all task pages. Tasks keep values you remove.</DialogDescription>
         </DialogHeader>
+        <DialogBody>
         {validationError && (
           <p role="alert" className="rounded-lg bg-[var(--pastel-rose-bg)] px-3 py-2 text-xs font-medium text-[var(--pastel-rose-fg)]">
             {validationError}
@@ -337,6 +338,7 @@ export function ProjectWorkflowDialog({ project, defs, onClose, onSaved }: {
           ))}
           <Button variant="outline" size="sm" className="justify-self-start" onClick={() => setFields([...fields, fieldRow("", "string")])}>Add field</Button>
         </fieldset>
+        </DialogBody>
         <DialogFooter>
           <Button variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
           <Button loading={saving} onClick={() => void save()}>Save workflow</Button>

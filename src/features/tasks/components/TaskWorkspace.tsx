@@ -56,6 +56,7 @@ import {
 } from "./workspace-storage";
 import {
   AlertDialog,
+  AlertDialogBody,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -840,13 +841,15 @@ export function TaskWorkspace({
                 More than one status counts as {choice.label} {statusScope(choice.task.project_id ? projectLabel(choice.task.project_id) : undefined)}. Pick one for &ldquo;{choice.task.title}&rdquo;.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <ChoiceField
-              label="New status"
-              value={choice.value}
-              options={choice.options}
-              required
-              onChange={(value) => setChoice({ ...choice, value })}
-            />
+            <AlertDialogBody>
+              <ChoiceField
+                label="New status"
+                value={choice.value}
+                options={choice.options}
+                required
+                onChange={(value) => setChoice({ ...choice, value })}
+              />
+            </AlertDialogBody>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
               <Button onClick={() => { void setStatus(choice.task, choice.value); setChoice(null); }}>Move task</Button>
